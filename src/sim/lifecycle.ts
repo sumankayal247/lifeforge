@@ -117,7 +117,7 @@ export function diseaseStep(ctx: SimContext, i: number): void {
   if (ctx.rng.next() < 0.006 * (0.5 + trait(c, i, Gene.DiseaseResist))) { c.setFlag(i, FLAG_INFECTED, false); c.setFlag(i, FLAG_IMMUNE, true); return; }
   const n = ctx.hash.query(c.x[i], c.y[i], 2.2, ctx.scratch);
   for (let k = 0; k < n; k++) {
-    const j = ctx.scratch[k]; if (j === i || c.species[j] !== c.species[i] || c.getFlag(j, FLAG_INFECTED) || c.getFlag(j, FLAG_IMMUNE)) continue;
+    const j = ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.getFlag(j, FLAG_INFECTED) || c.getFlag(j, FLAG_IMMUNE)) continue;
     if (ctx.rng.next() < ctx.params.transmissibility * (1 - 0.8 * trait(c, j, Gene.DiseaseResist))) c.setFlag(j, FLAG_INFECTED, true);
   }
 }

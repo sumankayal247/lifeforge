@@ -123,7 +123,7 @@ export function decide(i: number, ctx: SimContext): Action {
   if (adult && c.health[i] > 0.7 && c.energy[i] > 0.55 && c.water[i] > 0.4 && c.gest[i] === 0 && c.age[i] < sp.maxAge * 0.85) {
     const n = ctx.hash.query(c.x[i], c.y[i], sense, ctx.scratch); let bj = -1, bd = Infinity;
     for (let k = 0; k < n; k++) {
-      const j = ctx.scratch[k]; if (j === i || c.species[j] !== c.species[i] || c.sex[j] === c.sex[i] || c.age[j] < sp.adultAge || c.gest[j] !== 0) continue;
+      const j = ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.sex[j] === c.sex[i] || c.age[j] < sp.adultAge || c.gest[j] !== 0) continue;
       const d = Math.hypot(c.x[j] - c.x[i], c.y[j] - c.y[i]); if (d < bd && kinship(c, i, j, ctx.anc) < 0.25) { bd = d; bj = j; }
     }
     if (bj >= 0) consider(Action.Mate, 0.9 * (1 - hunger) * (0.7 + 0.5 * trait(c, i, Gene.Fertility)), c.x[bj], c.y[bj], bj);
