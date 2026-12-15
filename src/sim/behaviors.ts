@@ -1,0 +1,107 @@
+import { SimContext } from './context';
+import { SPECIES } from './species';
+import { Action } from './actions';
+import { speedMult, trait, Gene } from './genetics';
+import { graze } from './plants';
+import { MEM_FOOD, MEM_WATER } from './memory';
+import { die, tryMate, CAUSE_PREDATION } from './lifecycle';
+import { detectionRange } from './ai';
+import { FLAG_HURT } from './creatures';
+
+function waterAt(ctx: SimContext, x: number, y: number): boolean {
+  const w = ctx.world; if (x < 0 || y < 0 || x >= w.w || y >= w.h) return true;
+  return w.water[w.idx(Math.floor(x), Math.floor(y))] > 0.5;
+}
+function waterNear(ctx: SimContext, x: number, y: number, r: number): boolean {
+  return waterAt(ctx, x + r, y) || waterAt(ctx, x - r, y) || waterAt(ctx, x, y + r) || waterAt(ctx, x, y - r) || waterAt(ctx, x, y);
+}
+/** Step toward (or away from) a point. Creatures cannot enter water; they slide along shores. */
+export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: number, away = false): void {
+  const c = ctx.c, w = ctx.world, sp = SPECIES[c.species[i]];
+  let dx = tx - c.x[i], dy = ty - c.y[i]; if (away) { dx = -dx; dy = -dy; }
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-4) { c.vx[i] = 0; c.vy[i] = 0; return; }
+  const adult = c.age[i] >= sp.adultAge;
+  let step = sp.baseSpeed * speedMult(c, i) * frac * (adult ? 1 : 0.75) * (c.health[i] < 0.5 ? 0.7 : 1);
+  if (!away) step = Math.min(step, d);
+  const ux = dx / d, uy = dy / d;
+  let nx = c.x[i] + ux * step, ny = c.y[i] + uy * step;
+  nx = w.clampX(nx); ny = w.clampY(ny);
+  if (waterAt(ctx, nx, ny)) {
+    if (!waterAt(ctx, nx, c.y[i])) ny = c.y[i];
+    else if (!waterAt(ctx, c.x[i], ny)) nx = c.x[i];
+    else { nx = c.x[i]; ny = c.y[i]; c.heading[i] += 1.2 + ctx.rng.next(); }
+  }
+  c.vx[i] = nx - c.x[i]; c.vy[i] = ny - c.y[i];
+  if (c.vx[i] !== 0 || c.vy[i] !== 0) c.heading[i] = Math.atan2(c.vy[i], c.vx[i]);
+  c.x[i] = nx; c.y[i] = ny;
+  const cell = w.idx(Math.floor(nx), Math.floor(ny)); w.wear[cell] = Math.min(1, w.wear[cell] + 0.0008);
+}
+
+function attack(ctx: SimContext, i: number, prey: number): void {
+  const c = ctx.c, ps = SPECIES[c.species[prey]], pd = SPECIES[c.species[i]];
+  const n = ctx.hash.query(c.x[prey], c.y[prey], 3, ctx.scratch);
+  let herd = 0; for (let k = 0; k < n; k++) if (c.species[ctx.scratch[k]] === c.species[prey]) herd++;
+  const cover = Math.min(1, ctx.world.plant[ctx.world.idx(Math.floor(c.x[prey]), Math.floor(c.y[prey]))] / 0.6);
+  let p = 0.3 * (speedMult(c, i) / speedMult(c, prey)) * (0.85 + 0.5 * trait(c, i, Gene.Patience)) * (1 - 0.4 * cover) / (1 + 0.07 * herd);
+  if (c.age[prey] < ps.adultAge) p *= 1.5; if (c.getFlag(prey, FLAG_HURT)) p *= 1.3;
+  p = Math.max(0.03, Math.min(0.7, p));
+  c.energy[i] -= 0.012;
+  if (ctx.rng.next() < p) {
+    c.energy[i] = Math.min(1, c.energy[i] + 0.08 + ps.mass * 1.5); c.health[i] = Math.min(1, c.health[i] + 0.02);
+    ctx.mem.remember(i, MEM_FOOD, c.x[prey], c.y[prey], 0.9);
+    die(ctx, prey, CAUSE_PREDATION);
+  } else { c.nextDecide[prey] = ctx.tick; c.health[prey] = Math.max(0.05, c.health[prey] - 0.04 * (pd.mass / (ps.mass + 0.1))); }
+}
+
+export function act(ctx: SimContext, i: number): void {
+  const c = ctx.c, w = ctx.world, sp = SPECIES[c.species[i]], a = c.action[i] as Action;
+  const slot = c.targetSlot[i] >= 0 ? c.resolve(c.targetSlot[i], c.targetId[i]) : -1;
+  switch (a) {
+    case Action.Rest: c.vx[i] = 0; c.vy[i] = 0; if (c.energy[i] > 0.3) c.health[i] = Math.min(1, c.health[i] + 0.0003); break;
+    case Action.Wander: {
+      if (Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) < 0.7) { const ang = c.heading[i] + (ctx.rng.next() - 0.5) * 2.2, r = 4 + ctx.rng.next() * 6; c.tx[i] = c.x[i] + Math.cos(ang) * r; c.ty[i] = c.y[i] + Math.sin(ang) * r; }
+      move(ctx, i, c.tx[i], c.ty[i], 0.45); break;
+    }
+    case Action.Graze: {
+      const here = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
+      const d = Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]);
+      if (d > 0.8 && w.plant[here] < 0.06) { move(ctx, i, c.tx[i], c.ty[i], 0.6); break; }
+      const adult = c.age[i] >= sp.adultAge;
+      const got = graze(w, here, sp.bite * (adult ? 1 : 0.5));
+      c.energy[i] = Math.min(1, c.energy[i] + got * sp.food);
+      c.vx[i] = 0; c.vy[i] = 0;
+      if (got < sp.bite * 0.2 && d > 0.8) move(ctx, i, c.tx[i], c.ty[i], 0.5);
+      break;
+    }
+    case Action.Drink: {
+      if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.09); ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = 0; c.vy[i] = 0; }
+      else move(ctx, i, c.tx[i], c.ty[i], 0.7);
+      break;
+    }
+    case Action.Flee: {
+      if (slot >= 0) move(ctx, i, c.x[slot], c.y[slot], 1.0, true); else move(ctx, i, c.tx[i], c.ty[i], 0.8, true);
+      break;
+    }
+    case Action.Hunt: {
+      if (slot >= 0) {
+        if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) < 1.1) { attack(ctx, i, slot); c.vx[i] = 0; c.vy[i] = 0; }
+        else if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) > detectionRange(ctx, i, slot) * 1.5) c.nextDecide[i] = ctx.tick;
+        else move(ctx, i, c.x[slot], c.y[slot], 1.0);
+      } else {
+        const cell = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
+        if (w.carcass[cell] > 0.02) { const take = Math.min(w.carcass[cell], 0.05); w.carcass[cell] -= take; c.energy[i] = Math.min(1, c.energy[i] + take * 1.5); c.vx[i] = 0; c.vy[i] = 0; }
+        else if (Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 0.8) move(ctx, i, c.tx[i], c.ty[i], 0.7);
+        else c.nextDecide[i] = ctx.tick;
+      }
+      break;
+    }
+    case Action.Mate: {
+      if (slot < 0) break;
+      const d = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]);
+      if (d < 1.3) { tryMate(ctx, i, slot); c.nextDecide[i] = ctx.tick; c.vx[i] = 0; c.vy[i] = 0; }
+      else move(ctx, i, c.x[slot], c.y[slot], 0.6);
+      break;
+    }
+  }
+}

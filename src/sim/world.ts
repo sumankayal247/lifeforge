@@ -8,11 +8,13 @@ export class World {
   wear: Float32Array;
   /** long-term soil quality; fertility falls below it when overgrazed and recovers slowly */
   soil: Float32Array;
+  /** fresh meat energy lying on a cell; decays fast, scavengeable */
+  carcass: Float32Array;
   constructor(w: number, h: number) {
     this.w = w; this.h = h; const n = w * h;
     this.elevation = new Float32Array(n); this.moisture = new Float32Array(n); this.temperature = new Float32Array(n);
     this.fertility = new Float32Array(n); this.plant = new Float32Array(n); this.nutrients = new Float32Array(n);
-    this.water = new Float32Array(n); this.danger = new Float32Array(n); this.wear = new Float32Array(n); this.soil = new Float32Array(n);
+    this.water = new Float32Array(n); this.danger = new Float32Array(n); this.wear = new Float32Array(n); this.soil = new Float32Array(n); this.carcass = new Float32Array(n);
   }
   idx(x: number, y: number): number { return y * this.w + x; }
   inBounds(x: number, y: number): boolean { return x >= 0 && y >= 0 && x < this.w && y < this.h; }

@@ -80,5 +80,6 @@ export function weather(world: World, tick: number, dt: number = PLANT_STRIDE): 
 /** Decay of scent and trampling fields. */
 export function decayFields(world: World, dt: number): void {
   const dk = Math.exp(-dt / 600), wk = Math.exp(-dt / 4000);
-  for (let i = 0; i < world.w * world.h; i++) { world.danger[i] *= dk; world.wear[i] *= wk; }
+  const ck = Math.exp(-dt / 240);
+  for (let i = 0; i < world.w * world.h; i++) { world.danger[i] *= dk; world.wear[i] *= wk; world.carcass[i] *= ck; }
 }

@@ -1,0 +1,39 @@
+import { Creatures } from './creatures';
+import { World } from './world';
+import { SpatialHash } from './spatial';
+import { Rng } from './rng';
+import { Memory } from './memory';
+import { AncestryLog, randomGenome } from './genetics';
+import { EventLog } from './events';
+
+export interface SimContext {
+  world: World; c: Creatures; hash: SpatialHash; rng: Rng; tick: number;
+  mem: Memory; anc: AncestryLog; events: EventLog;
+  scratch: Int32Array;
+  /** live population per species */ pop: Int32Array;
+  everLived: Uint8Array;
+  /** tick of last extinction per species, -1 if alive */ extinctAt: Int32Array;
+  starveCount: Int32Array; starveWindow: Int32Array;
+  stats: { decisions: number; births: number; deaths: number };
+  params: { mutation: number; transmissibility: number; diseaseOn: boolean; immigrationDelay: number };
+}
+export function makeContext(world: World, capacity: number, rng: Rng): SimContext {
+  return {
+    world, c: new Creatures(capacity), hash: new SpatialHash(world.w, world.h, 8), rng, tick: 0,
+    mem: new Memory(capacity, 4), anc: new AncestryLog(1 << 16), events: new EventLog(50000),
+    scratch: new Int32Array(512), pop: new Int32Array(3), everLived: new Uint8Array(3), extinctAt: new Int32Array(3).fill(-1), starveCount: new Int32Array(3), starveWindow: new Int32Array(3),
+    stats: { decisions: 0, births: 0, deaths: 0 }, params: { mutation: 0.06, transmissibility: 0.012, diseaseOn: true, immigrationDelay: 4320 },
+  };
+}
+/** Spawn with a random genome and a fresh memory; keeps population counters honest. */
+export function spawnCreature(ctx: SimContext, species: number, x: number, y: number, adult = true): number {
+  const c = ctx.c; const i = c.spawn(species, ctx.world.clampX(x), ctx.world.clampY(y));
+  if (i < 0) return -1;
+  randomGenome(c, i, ctx.rng); ctx.mem.clear(i);
+  c.sex[i] = ctx.rng.next() < 0.5 ? 0 : 1;
+  c.heading[i] = ctx.rng.next() * Math.PI * 2;
+  c.nextDecide[i] = ctx.tick + (c.id[i] % 8);
+  if (adult) c.age[i] = [0.35, 1.2, 2][species] * 2880 * (1 + ctx.rng.next());
+  ctx.pop[species]++; ctx.everLived[species] = 1; ctx.extinctAt[species] = -1;
+  return i;
+}

@@ -1,0 +1,78 @@
+import { test, expect } from 'vitest';
+import { World } from '../src/sim/world';
+import { makeContext, spawnCreature, SimContext } from '../src/sim/context';
+import { Rng } from '../src/sim/rng';
+import { Action } from '../src/sim/actions';
+import { decide, detectionRange, stepCreature } from '../src/sim/ai';
+import { Gene } from '../src/sim/genetics';
+import { RABBIT, LION, DEER } from '../src/sim/species';
+import { MEM_WATER } from '../src/sim/memory';
+
+function arena(opts: { plant?: number; waterBelowX?: number } = {}): SimContext {
+  const w = new World(48, 48);
+  w.fertility.fill(0.6); w.soil.fill(0.6); w.moisture.fill(0.6); w.temperature.fill(0.6); w.plant.fill(opts.plant ?? 0.5); w.nutrients.fill(0.3);
+  if (opts.waterBelowX) for (let y = 0; y < 48; y++) for (let x = 0; x < opts.waterBelowX; x++) { w.water[y * 48 + x] = 1; w.plant[y * 48 + x] = 0; }
+  const ctx = makeContext(w, 500, new Rng(1)); ctx.tick = 100;
+  return ctx;
+}
+function put(ctx: SimContext, sp: number, x: number, y: number, o: { energy?: number; water?: number; genes?: Partial<Record<Gene, number>> } = {}) {
+  const i = spawnCreature(ctx, sp, x, y);
+  ctx.c.energy[i] = o.energy ?? 0.9; ctx.c.water[i] = o.water ?? 0.9;
+  for (const [g, v] of Object.entries(o.genes ?? {})) { const k = i * 24 + Number(g) * 2; ctx.c.genes[k] = v!; ctx.c.genes[k + 1] = v!; }
+  ctx.hash.rebuild(ctx.c); return i;
+}
+const rebuild = (ctx: SimContext) => ctx.hash.rebuild(ctx.c);
+
+test('starving herbivore with plants nearby grazes', () => {
+  const ctx = arena(); const r = put(ctx, RABBIT, 24, 24, { energy: 0.15 });
+  expect(decide(r, ctx)).toBe(Action.Graze);
+});
+test('thirsty herbivore drinks when water is in range', () => {
+  const ctx = arena({ waterBelowX: 4 }); const r = put(ctx, RABBIT, 8, 24, { energy: 0.9, water: 0.1 });
+  expect(decide(r, ctx)).toBe(Action.Drink);
+});
+test('a lion in sense range makes a fed rabbit flee instead of graze', () => {
+  const ctx = arena(); const r = put(ctx, RABBIT, 24, 24, { energy: 0.6 }); put(ctx, LION, 28, 24, { energy: 0.9 });
+  rebuild(ctx); expect(decide(r, ctx)).toBe(Action.Flee);
+});
+test('a bold lion hunts at lower hunger than a timid one (same inputs)', () => {
+  const mk = (bold: number) => { const ctx = arena(); const l = put(ctx, LION, 24, 24, { energy: 0.55, genes: { [Gene.Boldness]: bold } }); put(ctx, RABBIT, 29, 24); rebuild(ctx); return decide(l, ctx); };
+  expect(mk(255)).toBe(Action.Hunt);
+  expect(mk(0)).not.toBe(Action.Hunt);
+});
+test('a full lion ignores prey in range', () => {
+  const ctx = arena(); const l = put(ctx, LION, 24, 24, { energy: 0.97 }); put(ctx, DEER, 28, 24); rebuild(ctx);
+  expect(decide(l, ctx)).not.toBe(Action.Hunt);
+});
+test('plant cover shortens the range at which a predator detects prey', () => {
+  const ctx = arena({ plant: 0 }); const l = put(ctx, LION, 10, 10);
+  ctx.world.plant[ctx.world.idx(30, 10)] = 0.9;
+  const open = put(ctx, RABBIT, 20, 20), hidden = put(ctx, RABBIT, 30, 10);
+  expect(detectionRange(ctx, l, hidden)).toBeLessThan(detectionRange(ctx, l, open));
+});
+test('creature walks to a remembered water site when none is visible', () => {
+  const ctx = arena({ waterBelowX: 2 }); const r = put(ctx, RABBIT, 40, 24, { energy: 0.9, water: 0.1 });
+  expect(decide(r, ctx)).not.toBe(Action.Drink);
+  ctx.mem.remember(r, MEM_WATER, 2, 24, 1);
+  expect(decide(r, ctx)).toBe(Action.Drink);
+  expect(ctx.c.tx[r]).toBeLessThan(10);
+});
+test('social learning: a herd-mate learns a water site by sharing', () => {
+  const ctx = arena(); const a = put(ctx, RABBIT, 10, 10), b = put(ctx, RABBIT, 11, 10);
+  ctx.mem.remember(a, MEM_WATER, 3, 3, 1); ctx.mem.share(a, b, 0.8);
+  const m = ctx.mem.recall(b, MEM_WATER); expect(m).not.toBeNull(); expect(m!.w).toBeCloseTo(0.8, 5);
+});
+test('memory evicts its weakest entry and decays away', () => {
+  const ctx = arena(); const a = put(ctx, RABBIT, 10, 10);
+  for (let k = 0; k < 6; k++) ctx.mem.remember(a, 0, k * 8, 1, 0.2 + k * 0.1);
+  expect(ctx.mem.count(a)).toBe(4);
+  for (let k = 0; k < 200; k++) ctx.mem.decay(a);
+  expect(ctx.mem.count(a)).toBe(0);
+});
+test('decisions are event-driven: under 25% of creature-ticks call decide()', () => {
+  const ctx = arena(); const rng = new Rng(9);
+  for (let k = 0; k < 100; k++) put(ctx, RABBIT, rng.range(5, 43), rng.range(5, 43));
+  ctx.stats.decisions = 0;
+  for (let t = 0; t < 160; t++) { ctx.tick++; rebuild(ctx); ctx.c.forEachAlive(i => { ctx.c.energy[i] = 0.7; ctx.c.water[i] = 0.7; stepCreature(ctx, i); }); }
+  expect(ctx.stats.decisions).toBeLessThan(0.25 * 160 * 100);
+});

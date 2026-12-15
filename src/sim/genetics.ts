@@ -15,15 +15,18 @@ export function randomGenome(c: Creatures, i: number, rng: Rng): void {
 function clamp8(v: number): number { return v < 0 ? 0 : v > 255 ? 255 : Math.round(v); }
 
 /** One allele from each parent (random of its two), then Gaussian mutation with probability mutationRate. */
-export function inherit(c: Creatures, child: number, a: number, b: number, rng: Rng, mutationRate: number): void {
-  const oc = base(child), oa = base(a), ob = base(b);
+export function inheritFrom(c: Creatures, child: number, ga: Uint8Array, oa: number, gb: Uint8Array, ob: number, rng: Rng, mutationRate: number): void {
+  const oc = base(child);
   for (let g = 0; g < GENE_COUNT; g++) {
-    let x = c.genes[oa + g * 2 + (rng.next() < 0.5 ? 0 : 1)];
-    let y = c.genes[ob + g * 2 + (rng.next() < 0.5 ? 0 : 1)];
+    let x = ga[oa + g * 2 + (rng.next() < 0.5 ? 0 : 1)];
+    let y = gb[ob + g * 2 + (rng.next() < 0.5 ? 0 : 1)];
     if (rng.next() < mutationRate) x = clamp8(x + rng.gauss() * 14);
     if (rng.next() < mutationRate) y = clamp8(y + rng.gauss() * 14);
     c.genes[oc + g * 2] = x; c.genes[oc + g * 2 + 1] = y;
   }
+}
+export function inherit(c: Creatures, child: number, a: number, b: number, rng: Rng, mutationRate: number): void {
+  inheritFrom(c, child, c.genes, base(a), c.genes, base(b), rng, mutationRate);
   c.parentIdA[child] = c.id[a]; c.parentIdB[child] = c.id[b];
 }
 /** 0..1, mean of the two alleles */

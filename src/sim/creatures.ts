@@ -21,6 +21,7 @@ export class Creatures {
   targetSlot: Int32Array; targetId: Uint32Array;
   nextDecide: Uint32Array; cause: Uint8Array;
   /** 2 alleles per gene, 0..255 */ genes: Uint8Array;
+  /** snapshot of the father's alleles for a pregnancy (he may die before the birth) */ sire: Uint8Array;
   private free: number[] = [];
   constructor(capacity: number) {
     this.capacity = capacity; const n = capacity;
@@ -33,7 +34,7 @@ export class Creatures {
     this.tx = new Float32Array(n); this.ty = new Float32Array(n);
     this.targetSlot = new Int32Array(n).fill(-1); this.targetId = new Uint32Array(n);
     this.nextDecide = new Uint32Array(n); this.cause = new Uint8Array(n);
-    this.genes = new Uint8Array(n * GENE_COUNT * 2);
+    this.genes = new Uint8Array(n * GENE_COUNT * 2); this.sire = new Uint8Array(n * GENE_COUNT * 2);
   }
   spawn(species: number, x: number, y: number): number {
     let i: number;
