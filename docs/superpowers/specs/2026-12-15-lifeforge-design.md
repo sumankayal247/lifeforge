@@ -58,6 +58,7 @@ must emerge from systems, never from scripts. The user watches (Observer) or cha
   slowly (environmental memory); fire and drought are emergent from climate fields in later slices.
 
 ## Constraints
+- Hosting (user, 2026-12-15): GitHub Pages first; Vercel is acceptable if Pages proves insufficient. The build stays a plain static `dist/` that works on both. Pages cannot send COOP/COEP headers, so slice 1 avoids `SharedArrayBuffer`; on Vercel, headers could enable it later if profiling shows transferable buffers are the bottleneck.
 - Memory budget: world 512x512 cells x ~8 float fields, up to ~20k creatures at 64 bytes each in slice 1.
 - Dev servers and renders kept light; stop them after use.
 
