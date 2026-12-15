@@ -20,3 +20,7 @@ run the parallel-agents routine:
 
 Small, reversible choices (names, constants, UI layout) do not need this.
 Agent reports are advice, not user approval.
+
+## Cost rule (user's ultimate goal, 2026-12-15)
+Make cool things without paying. Free, open-source, offline, browser-only. No paid APIs or tiers, no paid hosting
+beyond free GitHub Pages or Vercel hobby. If something would cost money, say so and ask first.
