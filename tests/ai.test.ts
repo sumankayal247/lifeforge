@@ -78,3 +78,15 @@ test('decisions are event-driven: under 25% of creature-ticks call decide()', ()
   for (let t = 0; t < 160; t++) { ctx.tick++; rebuild(ctx); ctx.c.forEachAlive(i => { ctx.c.energy[i] = 0.7; ctx.c.water[i] = 0.7; stepCreature(ctx, i); }); }
   expect(ctx.stats.decisions).toBeLessThan(0.25 * 160 * 100);
 });
+
+import { attackChance } from '../src/sim/behaviors';
+test('predators catch juveniles far more easily than adults', () => {
+  const ctx = arena(); const l = put(ctx, LION, 20, 20), adult = put(ctx, DEER, 24, 24), young = put(ctx, DEER, 24.5, 24); ctx.c.age[young] = 0;
+  expect(attackChance(ctx, l, young)).toBeGreaterThan(attackChance(ctx, l, adult) * 1.8);
+});
+test('young animals notice a predator much later than adults (naive, small senses)', () => {
+  const ctx = arena(); const adult = put(ctx, RABBIT, 24, 24, { energy: 0.6 }), young = put(ctx, RABBIT, 24, 30, { energy: 0.6 }); ctx.c.age[young] = 0;
+  put(ctx, LION, 30.5, 27, { energy: 0.9 }); rebuild(ctx);
+  expect(decide(adult, ctx)).toBe(Action.Flee); // lion ~6.7 cells away: inside an adult's alert range
+  expect(decide(young, ctx)).not.toBe(Action.Flee);
+});

@@ -75,7 +75,7 @@ test('an outbreak grows with density and dies out; a sparse population is not wi
   };
   const dense = run(1, 100), sparse = run(6, 100);
   expect(dense.peak).toBeGreaterThan(sparse.peak); expect(dense.peak).toBeGreaterThan(10);
-  expect(sparse.alive).toBeGreaterThan(sparse.n * 0.8);
+  expect(sparse.alive).toBeGreaterThan(sparse.n * 0.5); // background predation and old age also kill some; disease alone must not wipe a sparse group
   expect(dense.end).toBeLessThan(dense.peak);
 });
 test('optional immigration (off by default) is logged as Migration and respects the delay', () => {
@@ -92,4 +92,19 @@ test('seasonal breeders do not conceive outside their window', () => {
   const ctx = arena(); ctx.tick = 0; // midwinter: rabbits pause
   const f = sp(ctx, RABBIT, 10, 10), m = sp(ctx, RABBIT, 10.5, 10); ctx.c.sex[f] = 0; ctx.c.sex[m] = 1;
   for (let k = 0; k < 40; k++) { ctx.c.gest[m] = 0; expect(tryMate(ctx, f, m)).toBe(false); }
+});
+
+import { FLAG_PREGNANT } from '../src/sim/creatures';
+test('the pregnant flag is cleared after the birth', () => {
+  const ctx = arena(); ctx.tick = 1440; const f = sp(ctx, RABBIT, 10, 10), m = sp(ctx, RABBIT, 10.5, 10); ctx.c.sex[f] = 0; ctx.c.sex[m] = 1; ctx.c.energy[f] = 1;
+  let ok = false; for (let k = 0; k < 40 && !ok; k++) { ctx.c.gest[m] = 0; ok = tryMate(ctx, f, m); }
+  expect(ok).toBe(true); expect(ctx.c.getFlag(f, FLAG_PREGNANT)).toBe(true);
+  for (let t = 0; t < SPECIES[RABBIT].gestation * 1.3; t++) { ctx.c.energy[f] = 1; ctx.c.water[f] = 1; ctx.hash.rebuild(ctx.c); stepGestation(ctx, f); }
+  expect(ctx.c.gest[f]).toBeLessThanOrEqual(0); expect(ctx.c.getFlag(f, FLAG_PREGNANT)).toBe(false);
+});
+test('event aggregation continues identically after a save/restore', () => {
+  const a = new EventLog(100); for (let t = 0; t < 5; t++) a.push(100 + t, EventKind.Birth, 0, t, 0, 5, 5);
+  const b = new EventLog(100); b.restore(a.toArray());
+  a.push(110, EventKind.Birth, 0, 9, 0, 5, 5); b.push(110, EventKind.Birth, 0, 9, 0, 5, 5);
+  expect(b.toArray()).toEqual(a.toArray()); expect(b.toArray().length).toBe(1);
 });

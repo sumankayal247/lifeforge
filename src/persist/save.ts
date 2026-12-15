@@ -1,6 +1,7 @@
 import { Sim } from '../sim/sim';
 import { World } from '../sim/world';
 import { SimEvent } from '../sim/events';
+import { SPECIES } from '../sim/species';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
@@ -54,17 +55,26 @@ export function deserialize(buf: ArrayBuffer): Sim {
     get.set(bl.name, new C(buf.slice(start, start + bytes), 0, bl.length));
   }
   const need = (n: string) => { const a = get.get(n); if (!a) throw new SaveError('The save is missing data: ' + n); return a; };
-  if (!(h.w > 0 && h.h > 0 && h.capacity > 0)) throw new SaveError('The save header has invalid sizes.');
+  const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+  if (!int(h.w, 1, 4096) || !int(h.h, 1, 4096) || !int(h.capacity, 1, 1_000_000)) throw new SaveError('The save header has invalid sizes.');
+  if (!int(h.high, 0, h.capacity) || !int(h.count, 0, h.high) || !int(h.nextId, 1, 4294967295) || !Number.isFinite(h.tick) || h.tick < 0) throw new SaveError('The save header is inconsistent (counts or time are out of range).');
   const world = new World(h.w, h.h);
   for (const f of WORLD_FIELDS) { const a = need('w.' + f) as Float32Array; if (a.length !== h.w * h.h) throw new SaveError('World data size does not match.'); (world as any)[f] = a; }
   const sim = new Sim(h.seed, { w: h.w, h: h.h, capacity: h.capacity }, world);
   const ctx = sim.ctx, c = ctx.c;
   for (const f of CREATURE_FIELDS) { const a = need('c.' + f); const dst = (c as any)[f] as TA; if (a.length !== dst.length) throw new SaveError('Creature data size does not match.'); (dst as any).set(a); }
-  c.count = h.count; c.high = h.high; c.nextId = h.nextId; c.setFreeList(Array.from(need('c.free') as Int32Array));
+  const free = Array.from(need('c.free') as Int32Array); let live = 0, maxId = 0;
+  for (let i = 0; i < h.high; i++) if (c.alive[i]) { live++; if (c.species[i] >= SPECIES.length) throw new SaveError('The save contains an unknown species.'); maxId = Math.max(maxId, c.id[i]); }
+  for (let i = h.high; i < c.capacity; i++) if (c.alive[i]) throw new SaveError('The save has creatures beyond its recorded range.');
+  if (live !== h.count) throw new SaveError('The creature count in the save does not match its data.');
+  if (h.nextId <= maxId) throw new SaveError('The save would reuse creature ids.');
+  const seen = new Set<number>(); for (const f of free) { if (!int(f, 0, h.high - 1) || c.alive[f] || seen.has(f)) throw new SaveError('The save has a damaged free-slot list.'); seen.add(f); }
+  c.count = h.count; c.high = h.high; c.nextId = h.nextId; c.setFreeList(free);
   const mb = ctx.mem.buffers(); mb.forEach((dst, k) => { const a = need('m.' + k); if (a.length !== dst.length) throw new SaveError('Memory data size does not match.'); (dst as any).set(a); });
   ctx.anc.importBuffers([0, 1, 2].map(k => need('a.' + k) as Uint32Array));
   ctx.tick = h.tick; ctx.rng.setState(h.rng); ctx.rng.setSpare(h.spare ?? null);
-  ctx.pop.set(h.pop); ctx.everLived.set(h.everLived); ctx.extinctAt.set(h.extinctAt); ctx.starveCount.set(h.starveCount); ctx.starveWindow.set(h.starveWindow);
+  ctx.pop.fill(0); for (let i = 0; i < c.high; i++) if (c.alive[i]) ctx.pop[c.species[i]]++; // recomputed, not trusted
+  void h.pop; ctx.everLived.set(h.everLived); ctx.extinctAt.set(h.extinctAt); ctx.starveCount.set(h.starveCount); ctx.starveWindow.set(h.starveWindow);
   Object.assign(ctx.stats, h.stats); Object.assign(ctx.params, h.params);
   ctx.events.restore(h.events as SimEvent[]); sim.history.samples = h.history ?? [];
   return sim;

@@ -21,3 +21,12 @@ test('bad inputs throw SaveError and never return a partial sim', () => {
   };
   for (const [name, buf] of Object.entries(cases)) { expect(() => deserialize(buf), name).toThrow(SaveError); }
 });
+
+test('inconsistent headers are rejected, not trusted', () => {
+  const good = serialize(new Sim(1, small));
+  const patch = (fn: (h: any) => void): ArrayBuffer => { const dv = new DataView(good); const hl = dv.getUint32(8, true); const h = JSON.parse(new TextDecoder().decode(new Uint8Array(good, 12, hl))); fn(h); const hb = new TextEncoder().encode(JSON.stringify(h)); const oldEnd = (12 + hl + 3) & ~3, newEnd = (12 + hb.length + 3) & ~3; const out = new ArrayBuffer(newEnd + good.byteLength - oldEnd); new Uint8Array(out).set(new Uint8Array(good, 0, 12)); new DataView(out).setUint32(8, hb.length, true); new Uint8Array(out, 12, hb.length).set(hb); new Uint8Array(out, newEnd).set(new Uint8Array(good, oldEnd)); return out; };
+  expect(() => deserialize(patch(h => { h.high = h.capacity + 5; }))).toThrow(SaveError);
+  expect(() => deserialize(patch(h => { h.count = h.high + 1; }))).toThrow(SaveError);
+  expect(() => deserialize(patch(h => { h.nextId = 1; }))).toThrow(SaveError);
+  expect(() => deserialize(patch(h => { h.tick = -4; }))).toThrow(SaveError);
+});

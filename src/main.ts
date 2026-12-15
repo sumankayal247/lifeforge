@@ -55,24 +55,24 @@ window.addEventListener('keydown', e => {
   else if (e.key === '.') send({ type: 'step' });
   else if (e.key === 'Home') cam.fit(worldW, worldH);
 });
-// ---- HUD ----
-function hudHtml(): string {
-  const s = snap; const pops = s ? s.populations.map((p, i) => `<span style="color:${SPECIES[i].color}">${SPECIES[i].name} ${p}</span>`).join(' · ') : 'starting…';
-  const btn = (id: string, t: string) => `<button id="${id}">${t}</button>`;
-  return `<b>LIFEFORGE</b> ${s ? when(s.tick) : ''} · day ${s ? Math.floor((s.tick % TICKS_PER_YEAR) / 24) + 1 : '-'}<br>${pops}<br>speed ${speed}x ${s ? `(achieved ${s.achievedSpeed.toFixed(1)}x)` : ''} ${paused ? '· PAUSED' : ''} · ${fps.toFixed(0)} fps${director ? ' · director' : ''}${follow ? ' · following' : ''}<br>
-  ${btn('b-pause', paused ? 'Resume' : 'Pause')} ${btn('b-slow', '−')} ${btn('b-fast', '+')} ${btn('b-save', 'Export')} <label class="b"><input id="f-imp" type="file" style="display:none" accept=".lfrg">Import</label> ${btn('b-new', 'New world')}<br>
-  <span style="opacity:.65;font-size:11px">drag pan · wheel zoom · click inspect · F follow · C director · space pause · 1-5 speed · . step</span>${message ? `<div style="color:#f99">${message}</div>` : ''}`;
-}
-let lastHud = '';
+// ---- HUD: buttons are built once (static listeners); only the stats text updates ----
+hud.innerHTML = `<div id="h-top"></div><div id="h-stats"></div><div id="h-btns"><button id="b-pause">Pause</button> <button id="b-slow">−</button> <button id="b-fast">+</button> <button id="b-save">Export</button> <label class="b"><input id="f-imp" type="file" style="display:none" accept=".lfrg">Import</label> <button id="b-new">New world</button></div><span style="opacity:.65;font-size:11px">drag pan · wheel zoom · click inspect · F follow · C director · space pause · 1-5 speed · . step</span><div id="h-msg" style="color:#f99"></div>`;
+const q = (id: string) => document.getElementById(id)!;
+q('b-pause').addEventListener('click', () => { paused = !paused; send({ type: 'pause', value: paused }); });
+q('b-slow').addEventListener('click', () => { speed = SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)]; send({ type: 'speed', value: speed }); });
+q('b-fast').addEventListener('click', () => { speed = SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + 1)]; send({ type: 'speed', value: speed }); });
+q('b-save').addEventListener('click', () => { pendingExport = true; send({ type: 'save' }); });
+q('b-new').addEventListener('click', () => { clearSave().finally(() => startWorld(Math.floor(Math.random() * 1e6) + 1)); });
+q('f-imp').addEventListener('change', async ev => { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) { const data = await f.arrayBuffer(); send({ type: 'load', data }, [data]); (ev.target as HTMLInputElement).value = ''; } });
+let lastTop = '', lastStats = '', lastMsg = '';
 function updateHud() {
-  const h = hudHtml(); if (h === lastHud) return; lastHud = h; hud.innerHTML = h;
-  const q = (id: string) => document.getElementById(id);
-  q('b-pause')?.addEventListener('click', () => { paused = !paused; send({ type: 'pause', value: paused }); });
-  q('b-slow')?.addEventListener('click', () => { speed = SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)]; send({ type: 'speed', value: speed }); });
-  q('b-fast')?.addEventListener('click', () => { speed = SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + 1)]; send({ type: 'speed', value: speed }); });
-  q('b-save')?.addEventListener('click', () => { pendingExport = true; send({ type: 'save' }); });
-  q('b-new')?.addEventListener('click', () => { clearSave().finally(() => startWorld(Math.floor(Math.random() * 1e6) + 1)); });
-  q('f-imp')?.addEventListener('change', async ev => { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) { const data = await f.arrayBuffer(); send({ type: 'load', data }, [data]); } });
+  const s = snap; const top = `<b>LIFEFORGE</b> ${s ? when(s.tick) : ''} · day ${s ? Math.floor((s.tick % TICKS_PER_YEAR) / 24) + 1 : '-'}`;
+  const pops = s ? s.populations.map((p, i) => `<span style="color:${SPECIES[i].color}">${SPECIES[i].name} ${p}</span>`).join(' · ') : 'starting…';
+  const stats = `${pops}<br>speed ${speed}x ${s ? `(achieved ${s.achievedSpeed.toFixed(1)}x)` : ''} ${paused ? '· PAUSED' : ''} · ${fps.toFixed(0)} fps${director ? ' · director' : ''}${follow ? ' · following' : ''}`;
+  if (top !== lastTop) { lastTop = top; q('h-top').innerHTML = top; }
+  if (stats !== lastStats) { lastStats = stats; q('h-stats').innerHTML = stats; }
+  if (message !== lastMsg) { lastMsg = message; q('h-msg').textContent = message; }
+  q('b-pause').textContent = paused ? 'Resume' : 'Pause';
 }
 // ---- director: glide to the most important recent event ----
 function directorTick(now: number) {

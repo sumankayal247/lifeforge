@@ -42,17 +42,22 @@ function handle(m: FromMain) {
 self.onmessage = (e: MessageEvent<FromMain>) => handle(e.data);
 
 function loop() {
-  const now = performance.now(), dt = Math.min(250, now - last); last = now;
-  if (sim && !paused) {
-    debt = Math.min(debt + (speed * TPS_AT_1X * dt) / 1000, speed * TPS_AT_1X * 0.25 + 1);
-    const t0 = performance.now(); let ran = 0;
-    while (debt >= 1 && performance.now() - t0 < 12) { sim.step(1); debt -= 1; ran++; }
-    windowTicks += ran;
+  try {
+    const now = performance.now(), dt = Math.min(250, now - last); last = now;
+    if (sim && !paused) {
+      debt = Math.min(debt + (speed * TPS_AT_1X * dt) / 1000, speed * TPS_AT_1X * 0.25 + 1);
+      const t0 = performance.now(); let ran = 0;
+      while (debt >= 1 && performance.now() - t0 < 12) { sim.step(1); debt -= 1; ran++; }
+      windowTicks += ran;
+    }
+    if (now - windowStart > 1000) { achieved = windowTicks / TPS_AT_1X / ((now - windowStart) / 1000); windowTicks = 0; windowStart = now; }
+    if (sim && now - lastSnap > 50) { lastSnap = now; sendSnap(); }
+    if (sim && now - lastFields > 2000) { lastFields = now; sendFields(); }
+    if (sim && now - lastEvents > 1000) { lastEvents = now; sendEvents(); }
+  } catch (e) {
+    // never let one bad tick kill the loop silently: pause and tell the page
+    paused = true; post({ type: 'error', message: 'The simulation hit an error and was paused: ' + (e as Error).message });
   }
-  if (now - windowStart > 1000) { achieved = windowTicks / TPS_AT_1X / ((now - windowStart) / 1000); windowTicks = 0; windowStart = now; }
-  if (sim && now - lastSnap > 50) { lastSnap = now; sendSnap(); }
-  if (sim && now - lastFields > 2000) { lastFields = now; sendFields(); }
-  if (sim && now - lastEvents > 1000) { lastEvents = now; sendEvents(); }
   setTimeout(loop, paused ? 50 : 4);
 }
 loop();

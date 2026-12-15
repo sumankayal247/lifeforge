@@ -53,6 +53,8 @@ export function metabolize(ctx: SimContext, i: number): void {
   if (c.age[i] > sp.maxAge * lifespanMult(c, i)) { c.health[i] -= 0.003; cause = CAUSE_OLD; }
   // virulence like myxomatosis/RHD: roughly half of infected animals die within days; resistant ones survive more often
   if (c.getFlag(i, FLAG_INFECTED)) { c.health[i] -= 0.003 + 0.004 * (1 - trait(c, i, Gene.DiseaseResist));  if (cause < 0) cause = CAUSE_DISEASE; }
+  if (adult && ctx.rng.next() < sp.adultHazard) { die(ctx, i, CAUSE_PREDATION); return; } // unmodelled predators take a share of adults too
+  if (!adult && ctx.rng.next() < sp.juvenileHazard * (1 - 0.6 * Math.min(1, c.age[i] / sp.adultAge)) * (1 - 0.4 * Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.5))) { die(ctx, i, CAUSE_PREDATION); return; } // unmodelled predators and accidents; cover hides the young
   if (c.health[i] < 0.6) c.setFlag(i, FLAG_HURT, true); else c.setFlag(i, FLAG_HURT, false);
   if (c.health[i] <= 0) die(ctx, i, cause < 0 ? CAUSE_OTHER : cause);
 }
@@ -112,14 +114,15 @@ export function stepGestation(ctx: SimContext, i: number): void {
     ctx.mem.share(i, ch, 0.9); // young learn their mother's known places
     ctx.events.push(ctx.tick, EventKind.Birth, c.species[i], c.id[ch], 0, c.x[ch], c.y[ch]);
   }
-  c.energy[i] -= 0.06 * Math.max(1, n); c.gest[i] = -Math.round(sp.gestation * (c.species[i] === 2 ? 4 : c.species[i] === 1 ? 0.5 : c.species[i] === 3 ? 1.5 : 0.25)); // postpartum recovery: lions ~2 y between litters (cubs dependent), deer ~1 y cycle, rabbits breed again almost at once c.setFlag(i, FLAG_PREGNANT, false);
+  c.energy[i] -= 0.06 * Math.max(1, n); c.gest[i] = -Math.round(sp.gestation * (c.species[i] === 2 ? 4 : c.species[i] === 1 ? 0.5 : c.species[i] === 3 ? 1.5 : 0.25)); // postpartum recovery: lions ~2 y between litters (cubs dependent), deer ~1 y cycle, rabbits breed again almost at once
+  c.setFlag(i, FLAG_PREGNANT, false);
 }
 
 /** Infected creatures try to infect close neighbours; density drives spread, resistance and immunity limit it. */
 export function diseaseStep(ctx: SimContext, i: number): void {
   const c = ctx.c; if (!ctx.params.diseaseOn || !c.getFlag(i, FLAG_INFECTED)) return;
   if (ctx.rng.next() < 0.005 * (0.5 + trait(c, i, Gene.DiseaseResist))) { c.setFlag(i, FLAG_INFECTED, false); c.setFlag(i, FLAG_IMMUNE, true); return; }
-  const n = ctx.hash.query(c.x[i], c.y[i], 2.2, ctx.scratch);
+  const n = ctx.hash.query(c.x[i], c.y[i], SPECIES[c.species[i]].contactRange, ctx.scratch);
   for (let k = 0; k < n; k++) {
     const j = ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.getFlag(j, FLAG_INFECTED) || c.getFlag(j, FLAG_IMMUNE)) continue;
     if (ctx.rng.next() < ctx.params.transmissibility * (1 - 0.8 * trait(c, j, Gene.DiseaseResist))) c.setFlag(j, FLAG_INFECTED, true);

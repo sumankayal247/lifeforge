@@ -84,7 +84,7 @@ export class Sim {
     let k = 0;
     for (let i = 0; i < c.high; i++) if (c.alive[i]) {
       const sp = SPECIES[c.species[i]];
-      data[k++] = c.id[i]; data[k++] = c.x[i]; data[k++] = c.y[i]; data[k++] = c.heading[i]; data[k++] = c.species[i]; data[k++] = c.action[i]; data[k++] = c.flags[i] | (c.sex[i] << 5);
+      data[k++] = c.id[i]; data[k++] = c.x[i]; data[k++] = c.y[i]; data[k++] = c.heading[i]; data[k++] = c.species[i]; data[k++] = c.action[i]; data[k++] = c.flags[i] | (c.sex[i] << 6);
       data[k++] = Math.min(1, c.age[i] / sp.maxAge);
     }
     return { tick: ctx.tick, achievedSpeed: 0, data, count: k / SNAP_STRIDE, populations: this.populations(), season: seasonPhase(ctx.tick), rain: rainfall(ctx.tick), dayFraction: (ctx.tick % TICKS_PER_DAY) / TICKS_PER_DAY };
@@ -105,6 +105,8 @@ export class Sim {
   }
   applyCommand(cmd: Command): void {
     const ctx = this.ctx;
+    if ((cmd.type === 'spawn' || cmd.type === 'cull') && !(Number.isInteger(cmd.species) && cmd.species >= 0 && cmd.species < SPECIES.length)) return; // ignore bad species ids
+    if (cmd.type === 'spawn') cmd = { ...cmd, n: Math.max(0, Math.min(2000, Math.floor(Number.isFinite(cmd.n) ? cmd.n : 0))) };
     if (cmd.type === 'spawn') for (let k = 0; k < cmd.n; k++) spawnCreature(ctx, cmd.species, cmd.x + ctx.rng.gauss() * 1.5, cmd.y + ctx.rng.gauss() * 1.5);
     else if (cmd.type === 'cull') { const c = ctx.c; for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === cmd.species) die(ctx, i, CAUSE_OTHER); }
   }

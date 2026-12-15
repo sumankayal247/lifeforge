@@ -27,7 +27,7 @@ function nearestOf(ctx: SimContext, i: number, kinds: number[], range: number, p
     const dx = c.x[j] - c.x[i], dy = c.y[j] - c.y[i]; const d = Math.hypot(dx, dy);
     if (pred && d > detectionRange(ctx, i, j)) continue;
     // juveniles and hurt prey are easier targets
-    const eff = d * (c.getFlag(j, 2) ? 0.8 : 1) * (c.age[j] < SPECIES[c.species[j]].adultAge ? 0.85 : 1);
+    const eff = d * (c.getFlag(j, 2) ? 0.8 : 1) * (c.age[j] < SPECIES[c.species[j]].adultAge ? 0.65 : 1); // predators prefer the young and the weak
     if (eff < bd) { bd = eff; best = j; }
   }
   return best;
@@ -84,8 +84,10 @@ export function decide(i: number, ctx: SimContext): Action {
   const c = ctx.c, sp = SPECIES[c.species[i]], w = ctx.world;
   const hunger = 1 - c.energy[i], thirst = 1 - c.water[i];
   const bold = trait(c, i, Gene.Boldness), vig = trait(c, i, Gene.Vigilance), patience = trait(c, i, Gene.Patience), social = trait(c, i, Gene.Social);
-  const sense = sp.baseSense * senseMult(c, i);
   const adult = c.age[i] >= sp.adultAge;
+  // Young animals have small senses and no experience of predators: they notice danger late and react weakly.
+  const naive = 0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge);
+  const sense = sp.baseSense * senseMult(c, i) * (0.6 + 0.4 * naive);
   const night = (ctx.tick % 24) / 24; const isNight = night < 0.22 || night > 0.88;
   let best = Action.Wander as Action, bestU = 0.14;
   let tx = c.x[i] + Math.cos(c.heading[i]) * 6, ty = c.y[i] + Math.sin(c.heading[i]) * 6, tSlot = -1;
@@ -94,11 +96,11 @@ export function decide(i: number, ctx: SimContext): Action {
 
   // Flee: predators in perception range. Boldness blunts fear; vigilance extends detection.
   if (sp.flees.length) {
-    const t = nearestOf(ctx, i, sp.flees, sense * (1 + 0.4 * vig));
+    const t = nearestOf(ctx, i, sp.flees, sense * (1 + 0.4 * vig) * naive);
     if (t >= 0) {
-      const d = Math.hypot(c.x[t] - c.x[i], c.y[t] - c.y[i]), range = sense * (1 + 0.4 * vig);
+      const d = Math.hypot(c.x[t] - c.x[i], c.y[t] - c.y[i]), range = sense * (1 + 0.4 * vig) * naive;
       const fear = 1 - d / range;
-      consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold), c.x[t], c.y[t], t);
+      consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold) * (0.55 + 0.45 * naive), c.x[t], c.y[t], t);
       ctx.mem.remember(i, MEM_DANGER, c.x[t], c.y[t], 0.8);
     }
   }
@@ -119,7 +121,7 @@ export function decide(i: number, ctx: SimContext): Action {
     // Juveniles stay near their mother
     if (!adult && c.parentIdA[i]) {
       const n = ctx.hash.query(c.x[i], c.y[i], sense, ctx.scratch);
-      for (let k = 0; k < n; k++) { const m = ctx.scratch[k]; if (c.id[m] === c.parentIdA[i]) { consider(Action.Wander, 0.5, c.x[m], c.y[m]); break; } }
+      for (let k = 0; k < n; k++) { const m = ctx.scratch[k]; if (c.alive[m] && c.id[m] === c.parentIdA[i]) { consider(Action.Wander, 0.5, c.x[m], c.y[m]); break; } }
     }
   } else {
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
@@ -193,7 +195,7 @@ export function stepCreature(ctx: SimContext, i: number): void {
   // cheap threat scan for prey every 4 ticks (event: predator appeared)
   if (!need && SPECIES[c.species[i]].flees.length && a !== Action.Flee && ((ctx.tick + c.id[i]) & 3) === 0) {
     const sp = SPECIES[c.species[i]];
-    const rg = sp.baseSense * senseMult(c, i) * 0.8;
+    const rg = sp.baseSense * senseMult(c, i) * 0.8 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)) * (0.6 + 0.4 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)));
     if (predatorBlockNear(ctx, i, rg) && nearestOf(ctx, i, sp.flees, rg) >= 0) need = true;
   }
   if (need) decide(i, ctx);

@@ -40,14 +40,19 @@ export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: n
   const cell = w.idx(Math.floor(nx), Math.floor(ny)); w.wear[cell] = Math.min(1, w.wear[cell] + 0.0008);
 }
 
-function attack(ctx: SimContext, i: number, prey: number): void {
-  const c = ctx.c, ps = SPECIES[c.species[prey]], pd = SPECIES[c.species[i]];
+/** Chance that one strike kills. Juveniles are slower, weaker and naive, so they are caught far more often. */
+export function attackChance(ctx: SimContext, i: number, prey: number): number {
+  const c = ctx.c, ps = SPECIES[c.species[prey]];
   const n = ctx.hash.query(c.x[prey], c.y[prey], 3, ctx.scratch);
   let herd = 0; for (let k = 0; k < n; k++) if (c.species[ctx.scratch[k]] === c.species[prey]) herd++;
   const cover = Math.min(1, ctx.world.plant[ctx.world.idx(Math.floor(c.x[prey]), Math.floor(c.y[prey]))] / 0.6);
   let p = 0.26 * (speedMult(c, i) / speedMult(c, prey)) * (0.85 + 0.5 * trait(c, i, Gene.Patience)) * (1 - 0.4 * cover) / (1 + 0.07 * herd);
-  if (c.age[prey] < ps.adultAge) p *= 1.5; if (c.getFlag(prey, FLAG_HURT)) p *= 1.3;
-  p = Math.max(0.03, Math.min(0.7, p));
+  if (c.age[prey] < ps.adultAge) p *= 2.2 - 1.2 * (c.age[prey] / ps.adultAge); if (c.getFlag(prey, FLAG_HURT)) p *= 1.3;
+  return Math.max(0.03, Math.min(0.85, p));
+}
+function attack(ctx: SimContext, i: number, prey: number): void {
+  const c = ctx.c, ps = SPECIES[c.species[prey]], pd = SPECIES[c.species[i]];
+  const p = attackChance(ctx, i, prey);
   c.energy[i] -= 0.012; ctx.stats.attacks++;
   if (ctx.rng.next() < p) { ctx.stats.kills++;
     c.energy[i] = Math.min(1, c.energy[i] + 0.12 + ps.mass * 1.8); c.health[i] = Math.min(1, c.health[i] + 0.02);
