@@ -5,6 +5,7 @@ import { Rng } from './rng';
 import { Memory } from './memory';
 import { AncestryLog, randomGenome } from './genetics';
 import { EventLog } from './events';
+import { SPECIES } from './species';
 
 export interface SimContext {
   world: World; c: Creatures; hash: SpatialHash; rng: Rng; tick: number;
@@ -15,14 +16,14 @@ export interface SimContext {
   /** tick of last extinction per species, -1 if alive */ extinctAt: Int32Array;
   starveCount: Int32Array; starveWindow: Int32Array;
   stats: { decisions: number; births: number; deaths: number };
-  params: { mutation: number; transmissibility: number; diseaseOn: boolean; immigrationDelay: number };
+  params: { mutation: number; transmissibility: number; diseaseOn: boolean; immigrationDelay: number; /** off by default: extinction is final unless the user intervenes (God mode) */ autoImmigration: boolean };
 }
 export function makeContext(world: World, capacity: number, rng: Rng): SimContext {
   return {
     world, c: new Creatures(capacity), hash: new SpatialHash(world.w, world.h, 8), rng, tick: 0,
     mem: new Memory(capacity, 4), anc: new AncestryLog(1 << 16), events: new EventLog(50000),
-    scratch: new Int32Array(512), pop: new Int32Array(3), everLived: new Uint8Array(3), extinctAt: new Int32Array(3).fill(-1), starveCount: new Int32Array(3), starveWindow: new Int32Array(3),
-    stats: { decisions: 0, births: 0, deaths: 0 }, params: { mutation: 0.06, transmissibility: 0.012, diseaseOn: true, immigrationDelay: 4320 },
+    scratch: new Int32Array(512), pop: new Int32Array(SPECIES.length), everLived: new Uint8Array(SPECIES.length), extinctAt: new Int32Array(SPECIES.length).fill(-1), starveCount: new Int32Array(SPECIES.length), starveWindow: new Int32Array(SPECIES.length),
+    stats: { decisions: 0, births: 0, deaths: 0 }, params: { mutation: 0.06, transmissibility: 0.012, diseaseOn: true, immigrationDelay: 4320, autoImmigration: false },
   };
 }
 /** Spawn with a random genome and a fresh memory; keeps population counters honest. */
@@ -33,7 +34,7 @@ export function spawnCreature(ctx: SimContext, species: number, x: number, y: nu
   c.sex[i] = ctx.rng.next() < 0.5 ? 0 : 1;
   c.heading[i] = ctx.rng.next() * Math.PI * 2;
   c.nextDecide[i] = ctx.tick + (c.id[i] % 8);
-  if (adult) c.age[i] = [0.35, 1.2, 2][species] * 2880 * (1 + ctx.rng.next());
+  if (adult) c.age[i] = SPECIES[species].adultAge * (1 + ctx.rng.next());
   ctx.pop[species]++; ctx.everLived[species] = 1; ctx.extinctAt[species] = -1;
   return i;
 }

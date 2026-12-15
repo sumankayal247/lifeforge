@@ -4,7 +4,7 @@ import { EventKind } from './events';
 import { inheritFrom, kinship, trait, Gene, metabolicCost, lifespanMult, fertilityMult } from './genetics';
 import { FLAG_PREGNANT, FLAG_INFECTED, FLAG_IMMUNE, FLAG_HURT } from './creatures';
 import { Action } from './actions';
-import { temperatureAt } from './plants';
+import { temperatureAt, seasonPhase } from './plants';
 
 export const CAUSE_OLD = 0, CAUSE_STARVE = 1, CAUSE_THIRST = 2, CAUSE_PREDATION = 3, CAUSE_DISEASE = 4, CAUSE_OTHER = 5;
 const G2 = GENE_COUNT * 2;
@@ -39,18 +39,20 @@ export function metabolize(ctx: SimContext, i: number): void {
   const adult = c.age[i] >= sp.adultAge;
   const moving = Math.min(2, Math.hypot(c.vx[i], c.vy[i]) / sp.baseSpeed);
   let burn = sp.burn * metabolicCost(c, i) * (0.55 + 0.7 * moving) * (adult ? 1 : 0.6);
-  if (c.action[i] === Action.Hunt) burn *= 1.6;
+  if (c.action[i] === Action.Hunt) burn *= 1.3;
   if (c.gest[i] > 0) burn *= 1.35;
   c.energy[i] -= burn;
+  if (sp.smallFood > 0) { const cover = Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.3); c.energy[i] = Math.min(1, c.energy[i] + sp.smallFood * (0.4 + 0.6 * cover)); } // omnivory: rodents, insects, fruit
   const temp = temperatureAt(ctx.world, cellOf(ctx, i), ctx.tick);
-  c.water[i] -= 0.0055 * (0.8 + 0.6 * moving) * (0.8 + 0.5 * Math.max(0, temp - 0.4));
+  c.water[i] -= 0.0035 * (0.8 + 0.6 * moving) * (0.8 + 0.5 * Math.max(0, temp - 0.4));
   c.age[i] += 1;
   let cause = -1;
   if (c.energy[i] <= 0) { c.energy[i] = 0; c.health[i] -= 0.004; cause = CAUSE_STARVE; }
   else if (c.energy[i] > 0.45 && c.health[i] < 1) c.health[i] = Math.min(1, c.health[i] + 0.0006);
   if (c.water[i] <= 0) { c.water[i] = 0; c.health[i] -= 0.008; cause = CAUSE_THIRST; }
   if (c.age[i] > sp.maxAge * lifespanMult(c, i)) { c.health[i] -= 0.003; cause = CAUSE_OLD; }
-  if (c.getFlag(i, FLAG_INFECTED)) { c.health[i] -= 0.0006 + 0.0006 * (1 - trait(c, i, Gene.DiseaseResist)); if (cause < 0) cause = CAUSE_DISEASE; }
+  // virulence like myxomatosis/RHD: roughly half of infected animals die within days; resistant ones survive more often
+  if (c.getFlag(i, FLAG_INFECTED)) { c.health[i] -= 0.003 + 0.004 * (1 - trait(c, i, Gene.DiseaseResist));  if (cause < 0) cause = CAUSE_DISEASE; }
   if (c.health[i] < 0.6) c.setFlag(i, FLAG_HURT, true); else c.setFlag(i, FLAG_HURT, false);
   if (c.health[i] <= 0) die(ctx, i, cause < 0 ? CAUSE_OTHER : cause);
 }
@@ -75,6 +77,7 @@ export function tryMate(ctx: SimContext, a: number, b: number): boolean {
   const c = ctx.c; if (!c.alive[a] || !c.alive[b] || c.species[a] !== c.species[b] || c.sex[a] === c.sex[b]) return false;
   const f = c.sex[a] === 0 ? a : b, m = f === a ? b : a, sp = SPECIES[c.species[f]];
   if (c.gest[f] !== 0 || c.gest[m] < 0 || c.age[f] < sp.adultAge || c.age[m] < sp.adultAge) return false;
+  const win = sp.breeding; if (win) { const ph = seasonPhase(ctx.tick); if (ph < win[0] || ph > win[1]) return false; } // breeding seasons
   if (kinship(c, f, m, ctx.anc) >= 0.25) return false;
   c.gest[m] = -96; c.energy[m] -= 0.03;
   if (ctx.rng.next() > 0.85 * fertilityMult(c, f)) return false;
@@ -106,15 +109,16 @@ export function stepGestation(ctx: SimContext, i: number): void {
     inheritFrom(c, ch, c.genes, i * G2, c.sire, i * G2, ctx.rng, ctx.params.mutation);
     c.parentIdA[ch] = c.id[i]; c.parentIdB[ch] = c.mate[i]; ctx.anc.record(c.id[ch], c.id[i], c.mate[i]);
     c.energy[ch] = 0.7; c.water[ch] = 0.8; ctx.stats.births++;
+    ctx.mem.share(i, ch, 0.9); // young learn their mother's known places
     ctx.events.push(ctx.tick, EventKind.Birth, c.species[i], c.id[ch], 0, c.x[ch], c.y[ch]);
   }
-  c.energy[i] -= 0.06 * Math.max(1, n); c.gest[i] = -Math.round(sp.gestation * 0.25); c.setFlag(i, FLAG_PREGNANT, false);
+  c.energy[i] -= 0.06 * Math.max(1, n); c.gest[i] = -Math.round(sp.gestation * (c.species[i] === 2 ? 4 : c.species[i] === 1 ? 0.5 : c.species[i] === 3 ? 1.5 : 0.25)); // postpartum recovery: lions ~2 y between litters (cubs dependent), deer ~1 y cycle, rabbits breed again almost at once c.setFlag(i, FLAG_PREGNANT, false);
 }
 
 /** Infected creatures try to infect close neighbours; density drives spread, resistance and immunity limit it. */
 export function diseaseStep(ctx: SimContext, i: number): void {
   const c = ctx.c; if (!ctx.params.diseaseOn || !c.getFlag(i, FLAG_INFECTED)) return;
-  if (ctx.rng.next() < 0.006 * (0.5 + trait(c, i, Gene.DiseaseResist))) { c.setFlag(i, FLAG_INFECTED, false); c.setFlag(i, FLAG_IMMUNE, true); return; }
+  if (ctx.rng.next() < 0.005 * (0.5 + trait(c, i, Gene.DiseaseResist))) { c.setFlag(i, FLAG_INFECTED, false); c.setFlag(i, FLAG_IMMUNE, true); return; }
   const n = ctx.hash.query(c.x[i], c.y[i], 2.2, ctx.scratch);
   for (let k = 0; k < n; k++) {
     const j = ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.getFlag(j, FLAG_INFECTED) || c.getFlag(j, FLAG_IMMUNE)) continue;
@@ -134,11 +138,11 @@ export function outbreakCheck(ctx: SimContext): void {
 }
 /** A species that vanished may, after a delay, be re-seeded by a logged immigrant group from off the map. */
 export function immigrationCheck(ctx: SimContext): void {
-  for (let sp = 0; sp < 3; sp++) {
-    if (ctx.pop[sp] > 0 || ctx.extinctAt[sp] < 0 || ctx.tick - ctx.extinctAt[sp] < ctx.params.immigrationDelay) continue;
+  for (let sp = 0; sp < SPECIES.length; sp++) {
+    if (!ctx.params.autoImmigration || ctx.pop[sp] > 0 || ctx.extinctAt[sp] < 0 || ctx.tick - ctx.extinctAt[sp] < ctx.params.immigrationDelay) continue;
     if (ctx.rng.next() > 0.05) continue;
     const w = ctx.world; let placed = 0;
-    for (let tries = 0; tries < 200 && placed < 6; tries++) {
+    for (let tries = 0; tries < 200 && placed < 3; tries++) {
       const edge = ctx.rng.int(4), t = ctx.rng.next();
       const x = edge === 0 ? 1 : edge === 1 ? w.w - 2 : t * (w.w - 1), y = edge === 2 ? 1 : edge === 3 ? w.h - 2 : t * (w.h - 1);
       const cell = w.idx(Math.floor(x), Math.floor(y)); if (w.isWater(cell)) continue;

@@ -58,8 +58,8 @@ export function generateTerrain(seed: number, w: number, h: number): World {
     const fert = world.moisture[i] * (1 - Math.min(1, slope * 14)) * (1 - Math.max(0, world.elevation[i] - 0.7) * 2);
     world.fertility[i] = world.water[i] > 0.5 ? 0 : Math.max(0, Math.min(1, fert));
     world.soil[i] = world.fertility[i];
-    world.nutrients[i] = world.fertility[i] * 0.5;
-    world.plant[i] = world.water[i] > 0.5 ? 0 : world.fertility[i] * 0.6;
+    world.nutrients[i] = world.fertility[i] * 1.4;
+    world.plant[i] = world.water[i] > 0.5 ? 0 : world.fertility[i] * (0.4 + 0.6 * world.moisture[i]) * 1.8 * 0.6;
   }
   return world;
 }

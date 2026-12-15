@@ -4,8 +4,9 @@ import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
 import { act } from './behaviors';
+import { seasonPhase } from './plants';
 import { metabolize, stepGestation, juvenileFeed, diseaseStep, cellOf } from './lifecycle';
-import { FLAG_INFECTED } from './creatures';
+import { FLAG_INFECTED, FLAG_DISPERSED } from './creatures';
 
 const RING_ANGLES = 8;
 const COS = Array.from({ length: RING_ANGLES }, (_, k) => Math.cos((k * 2 * Math.PI) / RING_ANGLES));
@@ -36,11 +37,12 @@ function bestPatch(ctx: SimContext, i: number, sense: number): { x: number; y: n
   let best = -1e9; const own = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
   best = w.plant[own] - 0.9 * w.danger[own];
   const rot = (c.id[i] % RING_ANGLES) * 0.19;
-  for (let r = 1.5; r <= sense; r += 1.5) for (let k = 0; k < RING_ANGLES; k++) {
+  const reach = sense * (1 + 1.6 * Math.max(0, 1 - best * 8)); // poor local pasture: range further
+  for (let r = 1.5; r <= reach; r += r < sense ? 1.5 : 3) for (let k = 0; k < RING_ANGLES; k++) {
     const x = c.x[i] + (COS[k] * Math.cos(rot) - SIN[k] * Math.sin(rot)) * r, y = c.y[i] + (SIN[k] * Math.cos(rot) + COS[k] * Math.sin(rot)) * r;
     if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
     const j = w.idx(Math.floor(x), Math.floor(y)); if (w.water[j] > 0.5) continue;
-    const s = w.plant[j] - 0.9 * w.danger[j] - 0.012 * r;
+    const s = w.plant[j] - 0.9 * w.danger[j] - 0.006 * r;
     if (s > best) { best = s; bx = x; by = y; }
   }
   return { x: bx, y: by, score: best };
@@ -53,6 +55,18 @@ function findWater(ctx: SimContext, i: number, sense: number): { x: number; y: n
     if (w.water[w.idx(Math.floor(x), Math.floor(y))] > 0.5) return { x, y };
   }
   return null;
+}
+/** Without sight or memory of water, follow the moisture gradient (humid air and soil) at long range. */
+function moistureScent(ctx: SimContext, i: number, sense: number): { x: number; y: number } {
+  const c = ctx.c, w = ctx.world; let bx = c.x[i] + Math.cos(c.heading[i]) * 5, by = c.y[i] + Math.sin(c.heading[i]) * 5, best = -1;
+  const rot = (c.id[i] % RING_ANGLES) * 0.31;
+  for (let r = 5; r <= sense * 3; r += 5) for (let k = 0; k < RING_ANGLES; k++) {
+    const x = c.x[i] + Math.cos(k * 0.785 + rot) * r, y = c.y[i] + Math.sin(k * 0.785 + rot) * r;
+    if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
+    const j = w.idx(Math.floor(x), Math.floor(y)); const v = (w.water[j] > 0.5 ? 1.2 : w.moisture[j]) - 0.004 * r;
+    if (v > best) { best = v; bx = x; by = y; }
+  }
+  return { x: bx, y: by };
 }
 function findCarcass(ctx: SimContext, i: number, sense: number): { x: number; y: number } | null {
   const c = ctx.c, w = ctx.world; let best: { x: number; y: number } | null = null, bv = 0.04;
@@ -94,12 +108,13 @@ export function decide(i: number, ctx: SimContext): Action {
     const u = 1.9 * Math.pow(thirst, 1.2);
     if (wt) consider(Action.Drink, u, wt.x, wt.y);
     else if (mem) consider(Action.Drink, u * 0.9, mem.x, mem.y);
+    else { const sc = moistureScent(ctx, i, sense); consider(Action.Drink, u * 0.8, sc.x, sc.y); }
   }
   if (sp.diet === 'herbivore') {
     const own = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
     const patch = bestPatch(ctx, i, sense);
     let u = 1.6 * Math.pow(hunger, 1.2);
-    if (patch.score < 0.03) { const m = ctx.mem.recall(i, MEM_FOOD); if (m) consider(Action.Graze, u * 0.7, m.x, m.y); else consider(Action.Graze, u * 0.45, tx, ty); }
+    if (patch.score < 0.02) { const m = ctx.mem.recall(i, MEM_FOOD); if (m) consider(Action.Graze, u * 0.7, m.x, m.y); else consider(Action.Graze, u * 0.45, tx, ty); }
     else { consider(Action.Graze, u, patch.x, patch.y); if (w.plant[own] > 0.1) ctx.mem.remember(i, MEM_FOOD, c.x[i], c.y[i], Math.min(1, w.plant[own] * 1.5)); }
     // Juveniles stay near their mother
     if (!adult && c.parentIdA[i]) {
@@ -110,7 +125,8 @@ export function decide(i: number, ctx: SimContext): Action {
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
     const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5);
     if (eff > 0 && c.energy[i] < 0.8) {
-      const prey = nearestOf(ctx, i, sp.hunts, sense, true);
+      const kinds = hunger > 0.65 ? sp.hunts : sp.hunts.filter(k => SPECIES[k].mass >= 0.12 * sp.mass); // prey much smaller than the hunter is not worth a chase unless starving (lions skip rabbits, foxes take them)
+      const prey = kinds.length ? nearestOf(ctx, i, kinds, sense, true) : -1;
       if (prey >= 0) consider(Action.Hunt, eff * 3 + 0.2, c.x[prey], c.y[prey], prey);
       else {
         const car = findCarcass(ctx, i, sense);
@@ -120,14 +136,32 @@ export function decide(i: number, ctx: SimContext): Action {
     }
   }
   // Mate
-  if (adult && c.health[i] > 0.7 && c.energy[i] > 0.55 && c.water[i] > 0.4 && c.gest[i] === 0 && c.age[i] < sp.maxAge * 0.85) {
-    const n = ctx.hash.query(c.x[i], c.y[i], sense, ctx.scratch); let bj = -1, bd = Infinity;
+  const win = sp.breeding, inSeason = !win || (seasonPhase(ctx.tick) >= win[0] && seasonPhase(ctx.tick) <= win[1]);
+  if (inSeason && adult && c.health[i] > 0.7 && c.energy[i] > 0.45 && c.water[i] > 0.4 && c.gest[i] === 0 && c.age[i] < sp.maxAge * 0.85) {
+    const n = ctx.hash.query(c.x[i], c.y[i], sense * 3.5, ctx.scratch); let bj = -1, bd = Infinity; // mates are found by calls and scent over long range
     for (let k = 0; k < n; k++) {
       const j = ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.sex[j] === c.sex[i] || c.age[j] < sp.adultAge || c.gest[j] !== 0) continue;
       const d = Math.hypot(c.x[j] - c.x[i], c.y[j] - c.y[i]); if (d < bd && kinship(c, i, j, ctx.anc) < 0.25) { bd = d; bj = j; }
     }
-    if (bj >= 0) consider(Action.Mate, 0.9 * (1 - hunger) * (0.7 + 0.5 * trait(c, i, Gene.Fertility)), c.x[bj], c.y[bj], bj);
+    if (bj >= 0) consider(Action.Mate, 1.15 * (0.35 + 0.65 * c.energy[i]) * (0.7 + 0.5 * trait(c, i, Gene.Fertility)), c.x[bj], c.y[bj], bj);
   }
+  // Natal dispersal: at maturity young males (and some females) leave their birth area for less crowded ground,
+  // which is how empty country gets recolonised from surviving pockets and how inbreeding is avoided.
+  if (adult && !c.getFlag(i, FLAG_DISPERSED)) {
+    c.setFlag(i, FLAG_DISPERSED, true);
+    if (c.sex[i] === 1 || ctx.rng.next() < 0.25) {
+      let bx = c.x[i], by = c.y[i], bs = -1e9;
+      for (let k = 0; k < 8; k++) {
+        const ang = ctx.rng.next() * Math.PI * 2, r = 12 + ctx.rng.next() * 18, x = c.x[i] + Math.cos(ang) * r, y = c.y[i] + Math.sin(ang) * r;
+        if (x < 1 || y < 1 || x >= w.w - 1 || y >= w.h - 1 || w.isWater(w.idx(Math.floor(x), Math.floor(y)))) continue;
+        const crowd = ctx.hash.query(x, y, 8, ctx.scratch);
+        const sc = w.fertility[w.idx(Math.floor(x), Math.floor(y))] - 0.08 * crowd;
+        if (sc > bs) { bs = sc; bx = x; by = y; }
+      }
+      c.tx[i] = bx; c.ty[i] = by; c.dispUntil[i] = ctx.tick + 400;
+    }
+  }
+  if (ctx.tick < c.dispUntil[i] && c.energy[i] > 0.3 && c.water[i] > 0.3 && Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 1.5) consider(Action.Wander, 0.95, c.tx[i], c.ty[i]);
   // Rest when comfortable (and at night)
   if (hunger < 0.4 && thirst < 0.4) consider(Action.Rest, isNight ? 0.42 : 0.16 + 0.1 * (1 - social) * 0, c.x[i], c.y[i]);
   c.action[i] = best; c.tx[i] = tx; c.ty[i] = ty;
@@ -143,7 +177,6 @@ export function stepCreature(ctx: SimContext, i: number): void {
   let need = ctx.tick >= c.nextDecide[i];
   const a = c.action[i];
   if (!need && (a === Action.Hunt || a === Action.Mate || a === Action.Flee) && c.targetSlot[i] >= 0 && c.resolve(c.targetSlot[i], c.targetId[i]) < 0) need = true;
-  if (!need && (a === Action.Wander || a === Action.Graze || a === Action.Drink) && Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) < 0.7 && a === Action.Wander) need = true;
   // cheap threat scan for prey every 4 ticks (event: predator appeared)
   if (!need && SPECIES[c.species[i]].flees.length && a !== Action.Flee && ((ctx.tick + c.id[i]) & 3) === 0) {
     const sp = SPECIES[c.species[i]];

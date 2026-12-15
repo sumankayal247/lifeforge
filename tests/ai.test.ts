@@ -36,7 +36,7 @@ test('a lion in sense range makes a fed rabbit flee instead of graze', () => {
   rebuild(ctx); expect(decide(r, ctx)).toBe(Action.Flee);
 });
 test('a bold lion hunts at lower hunger than a timid one (same inputs)', () => {
-  const mk = (bold: number) => { const ctx = arena(); const l = put(ctx, LION, 24, 24, { energy: 0.55, genes: { [Gene.Boldness]: bold } }); put(ctx, RABBIT, 29, 24); rebuild(ctx); return decide(l, ctx); };
+  const mk = (bold: number) => { const ctx = arena(); const l = put(ctx, LION, 24, 24, { energy: 0.55, genes: { [Gene.Boldness]: bold } }); put(ctx, DEER, 29, 24); rebuild(ctx); return decide(l, ctx); };
   expect(mk(255)).toBe(Action.Hunt);
   expect(mk(0)).not.toBe(Action.Hunt);
 });
@@ -51,8 +51,10 @@ test('plant cover shortens the range at which a predator detects prey', () => {
   expect(detectionRange(ctx, l, hidden)).toBeLessThan(detectionRange(ctx, l, open));
 });
 test('creature walks to a remembered water site when none is visible', () => {
-  const ctx = arena({ waterBelowX: 2 }); const r = put(ctx, RABBIT, 40, 24, { energy: 0.9, water: 0.1 });
-  expect(decide(r, ctx)).not.toBe(Action.Drink);
+  const ctx = arena({ waterBelowX: 2 }); for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) ctx.world.moisture[y * 48 + x] = 1 - x / 48; // wetter toward the water
+  const r = put(ctx, RABBIT, 40, 24, { energy: 0.9, water: 0.1 });
+  // no memory and no sight: it follows the moisture gradient (toward the wet side) rather than standing still
+  decide(r, ctx); expect(ctx.c.tx[r]).toBeLessThan(38);
   ctx.mem.remember(r, MEM_WATER, 2, 24, 1);
   expect(decide(r, ctx)).toBe(Action.Drink);
   expect(ctx.c.tx[r]).toBeLessThan(10);

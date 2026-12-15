@@ -2,7 +2,7 @@ import { generateTerrain } from './terrain';
 import { Rng } from './rng';
 import { makeContext, spawnCreature, SimContext } from './context';
 import { growPlants, weather, decayFields, PLANT_STRIDE, rainfall, seasonPhase, TICKS_PER_DAY } from './plants';
-import { SPECIES, RABBIT, DEER, LION } from './species';
+import { SPECIES, RABBIT, DEER, LION, FOX } from './species';
 import { stepCreature } from './ai';
 import { outbreakCheck, immigrationCheck, die, CAUSE_OTHER } from './lifecycle';
 import { History } from './stats';
@@ -30,7 +30,7 @@ export class Sim {
   private populate(): void {
     const ctx = this.ctx, w = ctx.world, rng = ctx.rng.fork(9);
     const land: number[] = [];
-    for (let i = 0; i < w.w * w.h; i++) if (!w.isWater(i) && w.fertility[i] > 0.15) land.push(i);
+    for (let i = 0; i < w.w * w.h; i++) if (!w.isWater(i) && w.fertility[i] > 0.15 && w.moisture[i] > 0.4) land.push(i);
     if (!land.length) return;
     const place = (sp: number, n: number, herd: number) => {
       let placed = 0;
@@ -43,9 +43,11 @@ export class Sim {
         }
       }
     };
-    place(RABBIT, Math.max(24, Math.floor(land.length / 40)), 6);
-    place(DEER, Math.max(12, Math.floor(land.length / 140)), 5);
-    place(LION, Math.max(3, Math.floor(land.length / 900)), 3);
+    // starting densities follow the usual pyramid: many small herbivores, fewer large ones, very few top predators
+    place(RABBIT, Math.max(24, Math.floor(land.length / 70)), 6);
+    place(DEER, Math.max(14, Math.floor(land.length / 90)), 5);
+    place(FOX, Math.max(4, Math.floor(land.length / 400)), 2);
+    place(LION, Math.max(3, Math.floor(land.length / 1200)), 3);
   }
 
   step(n = 1): void {

@@ -25,12 +25,14 @@ export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: n
   let step = sp.baseSpeed * speedMult(c, i) * frac * (adult ? 1 : 0.75) * (c.health[i] < 0.5 ? 0.7 : 1);
   if (!away) step = Math.min(step, d);
   const ux = dx / d, uy = dy / d;
-  let nx = c.x[i] + ux * step, ny = c.y[i] + uy * step;
-  nx = w.clampX(nx); ny = w.clampY(ny);
-  if (waterAt(ctx, nx, ny)) {
-    if (!waterAt(ctx, nx, c.y[i])) ny = c.y[i];
-    else if (!waterAt(ctx, c.x[i], ny)) nx = c.x[i];
-    else { nx = c.x[i]; ny = c.y[i]; c.heading[i] += 1.2 + ctx.rng.next(); }
+  // sub-steps so fast animals cannot hop over a narrow river or lake shore
+  let nx = c.x[i], ny = c.y[i]; const sub = Math.max(1, Math.ceil(step / 0.8)), each = step / sub;
+  for (let k = 0; k < sub; k++) {
+    let px = w.clampX(nx + ux * each), py = w.clampY(ny + uy * each);
+    if (waterAt(ctx, px, py)) {
+      if (!waterAt(ctx, px, ny)) py = ny; else if (!waterAt(ctx, nx, py)) px = nx; else { c.heading[i] += 1.2 + ctx.rng.next(); break; }
+    }
+    nx = px; ny = py;
   }
   c.vx[i] = nx - c.x[i]; c.vy[i] = ny - c.y[i];
   if (c.vx[i] !== 0 || c.vy[i] !== 0) c.heading[i] = Math.atan2(c.vy[i], c.vx[i]);
@@ -43,12 +45,12 @@ function attack(ctx: SimContext, i: number, prey: number): void {
   const n = ctx.hash.query(c.x[prey], c.y[prey], 3, ctx.scratch);
   let herd = 0; for (let k = 0; k < n; k++) if (c.species[ctx.scratch[k]] === c.species[prey]) herd++;
   const cover = Math.min(1, ctx.world.plant[ctx.world.idx(Math.floor(c.x[prey]), Math.floor(c.y[prey]))] / 0.6);
-  let p = 0.3 * (speedMult(c, i) / speedMult(c, prey)) * (0.85 + 0.5 * trait(c, i, Gene.Patience)) * (1 - 0.4 * cover) / (1 + 0.07 * herd);
+  let p = 0.26 * (speedMult(c, i) / speedMult(c, prey)) * (0.85 + 0.5 * trait(c, i, Gene.Patience)) * (1 - 0.4 * cover) / (1 + 0.07 * herd);
   if (c.age[prey] < ps.adultAge) p *= 1.5; if (c.getFlag(prey, FLAG_HURT)) p *= 1.3;
   p = Math.max(0.03, Math.min(0.7, p));
   c.energy[i] -= 0.012;
   if (ctx.rng.next() < p) {
-    c.energy[i] = Math.min(1, c.energy[i] + 0.08 + ps.mass * 1.5); c.health[i] = Math.min(1, c.health[i] + 0.02);
+    c.energy[i] = Math.min(1, c.energy[i] + 0.12 + ps.mass * 1.8); c.health[i] = Math.min(1, c.health[i] + 0.02);
     ctx.mem.remember(i, MEM_FOOD, c.x[prey], c.y[prey], 0.9);
     die(ctx, prey, CAUSE_PREDATION);
   } else { c.nextDecide[prey] = ctx.tick; c.health[prey] = Math.max(0.05, c.health[prey] - 0.04 * (pd.mass / (ps.mass + 0.1))); }
@@ -61,15 +63,18 @@ export function act(ctx: SimContext, i: number): void {
     case Action.Rest: c.vx[i] = 0; c.vy[i] = 0; if (c.energy[i] > 0.3) c.health[i] = Math.min(1, c.health[i] + 0.0003); break;
     case Action.Wander: {
       if (Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) < 0.7) { const ang = c.heading[i] + (ctx.rng.next() - 0.5) * 2.2, r = 4 + ctx.rng.next() * 6; c.tx[i] = c.x[i] + Math.cos(ang) * r; c.ty[i] = c.y[i] + Math.sin(ang) * r; }
-      move(ctx, i, c.tx[i], c.ty[i], 0.45); break;
+      move(ctx, i, c.tx[i], c.ty[i], 0.45); break; // foraging wander: roughly 1 km/day
     }
     case Action.Graze: {
       const here = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
       const d = Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]);
-      if (d > 0.8 && w.plant[here] < 0.06) { move(ctx, i, c.tx[i], c.ty[i], 0.6); break; }
+      const tgtPlant = w.plant[w.idx(Math.floor(w.clampX(c.tx[i])), Math.floor(w.clampY(c.ty[i])))];
+      if (d > 0.8 && (w.plant[here] < 0.06 || (w.plant[here] < 0.12 && tgtPlant > w.plant[here] * 2.5))) { move(ctx, i, c.tx[i], c.ty[i], 0.7); break; }
       const adult = c.age[i] >= sp.adultAge;
       const got = graze(w, here, sp.bite * (adult ? 1 : 0.5));
       c.energy[i] = Math.min(1, c.energy[i] + got * sp.food);
+      c.water[i] = Math.min(1, c.water[i] + got * sp.forageWater * (0.5 + w.moisture[here]));
+      w.nutrients[here] += got * 0.7; // dung returns most of what was eaten to the soil
       c.vx[i] = 0; c.vy[i] = 0;
       if (got < sp.bite * 0.2 && d > 0.8) move(ctx, i, c.tx[i], c.ty[i], 0.5);
       break;
@@ -99,7 +104,7 @@ export function act(ctx: SimContext, i: number): void {
     case Action.Mate: {
       if (slot < 0) break;
       const d = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]);
-      if (d < 1.3) { tryMate(ctx, i, slot); c.nextDecide[i] = ctx.tick; c.vx[i] = 0; c.vy[i] = 0; }
+      if (d < 1.3) { tryMate(ctx, i, slot); c.nextDecide[i] = ctx.tick + 6; c.vx[i] = 0; c.vy[i] = 0; }
       else move(ctx, i, c.x[slot], c.y[slot], 0.6);
       break;
     }

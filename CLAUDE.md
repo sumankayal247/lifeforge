@@ -24,3 +24,17 @@ Agent reports are advice, not user approval.
 ## Cost rule (user's ultimate goal, 2026-12-15)
 Make cool things without paying. Free, open-source, offline, browser-only. No paid APIs or tiers, no paid hosting
 beyond free GitHub Pages or Vercel hobby. If something would cost money, say so and ask first.
+
+## Realism rule (user, 2026-12-15)
+Do not tune constants just to make species survive. For every behaviour and number, ask what that animal really does
+in that situation (real gestation, litter, lifespan, diet, hunting habits, herd and migration behaviour, thirst, seasons)
+and model that. Collapse, boom-bust and extinction are valid emergent outcomes (the vision lists them). A fix is
+allowed only if it makes the model MORE realistic (e.g. mates find each other by calls and scent, dung returns
+nutrients, lions skip small prey they cannot live on), never if it only props a population up. Cite the real-world
+fact in a code comment next to each biological constant. No silent respawns; immigration is God-mode only.
+
+## Bounce-back rule (user, 2026-12-15)
+Recovery must come from real mechanisms, never respawns: compensatory breeding when food per animal rises
+(r-strategists like rabbits rebound fast, lions slowly), natal dispersal of young animals into empty ground and
+toward distant mates (recolonisation from surviving pockets), plant seed banks, slow soil recovery, predators
+starving or leaving when prey is gone, migration toward food and water. Total extinction of a species stays final.

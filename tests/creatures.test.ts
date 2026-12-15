@@ -32,7 +32,7 @@ test('double kill is harmless', () => {
   c.kill(a, 0); c.kill(a, 0); expect(c.count).toBe(0);
 });
 test('species table is complete and consistent', () => {
-  expect(SPECIES.length).toBe(3);
+  expect(SPECIES.length).toBe(4);
   for (const s of SPECIES) { expect(s.maxAge).toBeGreaterThan(s.adultAge); expect(s.litter[1]).toBeGreaterThanOrEqual(s.litter[0]); }
   expect(SPECIES[LION].hunts.length).toBeGreaterThan(0);
 });

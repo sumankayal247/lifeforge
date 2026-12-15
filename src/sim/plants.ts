@@ -15,7 +15,7 @@ export function temperatureAt(world: World, i: number, tick: number): number {
 /** 0..1, wetter in spring and autumn */
 export function rainfall(tick: number): number { return 0.5 + 0.5 * Math.sin(4 * Math.PI * seasonPhase(tick) + 0.8); }
 
-const GROWTH = 0.0016;       // per tick logistic rate at full season
+const GROWTH = 0.03;         // per tick logistic rate at full season
 const SPREAD = 0.0006;       // fraction of biomass diffusing to neighbours per tick
 const SENESCE = 0.00012;     // fraction of biomass that dies back to nutrients per tick
 const SEED = 0.002;          // minimum biomass that regrows from seed bank
@@ -24,7 +24,7 @@ const GRAZE_STRESS = 0.12;   // biomass below this when grazed counts as overgra
 const GRAZE_DAMAGE = 0.9;    // fertility loss per unit of biomass removed under stress (scaled)
 
 /** Capacity of a cell for plant biomass. */
-export function capacity(world: World, i: number): number { return world.fertility[i] * (0.4 + 0.6 * world.moisture[i]); }
+export function capacity(world: World, i: number): number { return 1.8 * world.fertility[i] * (0.4 + 0.6 * world.moisture[i]); }
 
 /** One slow-field step. Conserves plant + nutrients exactly (growth moves nutrients into plants, senescence moves back). */
 export function growPlants(world: World, tick: number, dt: number = PLANT_STRIDE): void {

@@ -32,12 +32,12 @@ test('death returns mass-derived nutrients to its cell and leaves a carcass', ()
   expect(ctx.world.carcass[cell]).toBeGreaterThan(0); expect(ctx.world.danger[cell]).toBeGreaterThan(0);
 });
 test('a mating pair gives 1..litter offspring after gestation; children are juveniles; kin do not mate', () => {
-  const ctx = arena(); const f = sp(ctx, RABBIT, 10, 10), m = sp(ctx, RABBIT, 10.5, 10);
+  const ctx = arena(); ctx.tick = 1440; const f = sp(ctx, RABBIT, 10, 10), m = sp(ctx, RABBIT, 10.5, 10); // midsummer: inside the breeding window
   ctx.c.sex[f] = 0; ctx.c.sex[m] = 1; ctx.c.energy[f] = 1;
   let ok = false; for (let k = 0; k < 30 && !ok; k++) { ctx.c.gest[m] = 0; ok = tryMate(ctx, f, m); }
   expect(ok).toBe(true);
   const before = ctx.c.count;
-  for (let t = 0; t < SPECIES[RABBIT].gestation * 1.3; t++) { ctx.c.energy[f] = 1; ctx.hash.rebuild(ctx.c); stepGestation(ctx, f); }
+  for (let t = 0; t < SPECIES[RABBIT].gestation * 1.3; t++) { ctx.c.energy[f] = 1; ctx.c.water[f] = 1; ctx.hash.rebuild(ctx.c); stepGestation(ctx, f); }
   const born = ctx.c.count - before;
   expect(born).toBeGreaterThanOrEqual(1); expect(born).toBeLessThanOrEqual(SPECIES[RABBIT].litter[1] + 1);
   let child = -1; ctx.c.forEachAlive(i => { if (ctx.c.parentIdA[i] === ctx.c.id[f]) child = i; });
@@ -78,8 +78,8 @@ test('an outbreak grows with density and dies out; a sparse population is not wi
   expect(sparse.alive).toBeGreaterThan(sparse.n * 0.8);
   expect(dense.end).toBeLessThan(dense.peak);
 });
-test('immigration after extinction is logged as Migration and respects the delay', () => {
-  const ctx = arena(); ctx.params.immigrationDelay = 100; const a = sp(ctx, LION, 5, 5);
+test('optional immigration (off by default) is logged as Migration and respects the delay', () => {
+  const ctx = arena(); ctx.params.immigrationDelay = 100; ctx.params.autoImmigration = true; const a = sp(ctx, LION, 5, 5);
   die(ctx, a, 0);
   ctx.tick += 50; for (let k = 0; k < 400; k++) immigrationCheck(ctx);
   expect(ctx.pop[LION]).toBe(0);
@@ -87,4 +87,9 @@ test('immigration after extinction is logged as Migration and respects the delay
   expect(ctx.pop[LION]).toBeGreaterThan(0);
   expect(ctx.events.toArray().some(e => e.kind === EventKind.Migration)).toBe(true);
   void outbreakCheck;
+});
+test('seasonal breeders do not conceive outside their window', () => {
+  const ctx = arena(); ctx.tick = 0; // midwinter: rabbits pause
+  const f = sp(ctx, RABBIT, 10, 10), m = sp(ctx, RABBIT, 10.5, 10); ctx.c.sex[f] = 0; ctx.c.sex[m] = 1;
+  for (let k = 0; k < 40; k++) { ctx.c.gest[m] = 0; expect(tryMate(ctx, f, m)).toBe(false); }
 });

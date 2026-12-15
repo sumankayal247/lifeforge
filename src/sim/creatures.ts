@@ -20,6 +20,7 @@ export class Creatures {
   tx: Float32Array; ty: Float32Array;
   targetSlot: Int32Array; targetId: Uint32Array;
   nextDecide: Uint32Array; cause: Uint8Array;
+  /** committed dispersal trip lasts until this tick; 0 = none */ dispUntil: Uint32Array;
   /** 2 alleles per gene, 0..255 */ genes: Uint8Array;
   /** snapshot of the father's alleles for a pregnancy (he may die before the birth) */ sire: Uint8Array;
   private free: number[] = [];
@@ -33,7 +34,7 @@ export class Creatures {
     this.gest = new Float32Array(n); this.mate = new Uint32Array(n);
     this.tx = new Float32Array(n); this.ty = new Float32Array(n);
     this.targetSlot = new Int32Array(n).fill(-1); this.targetId = new Uint32Array(n);
-    this.nextDecide = new Uint32Array(n); this.cause = new Uint8Array(n);
+    this.nextDecide = new Uint32Array(n); this.cause = new Uint8Array(n); this.dispUntil = new Uint32Array(n);
     this.genes = new Uint8Array(n * GENE_COUNT * 2); this.sire = new Uint8Array(n * GENE_COUNT * 2);
   }
   spawn(species: number, x: number, y: number): number {
@@ -46,7 +47,7 @@ export class Creatures {
     this.x[i] = x; this.y[i] = y; this.vx[i] = 0; this.vy[i] = 0; this.heading[i] = 0;
     this.energy[i] = 0.8; this.water[i] = 0.8; this.health[i] = 1; this.age[i] = 0;
     this.gest[i] = 0; this.mate[i] = 0; this.tx[i] = x; this.ty[i] = y;
-    this.targetSlot[i] = -1; this.targetId[i] = 0; this.nextDecide[i] = 0; this.cause[i] = 0;
+    this.targetSlot[i] = -1; this.targetId[i] = 0; this.nextDecide[i] = 0; this.cause[i] = 0; this.dispUntil[i] = 0;
     this.genes.fill(127, i * GENE_COUNT * 2, (i + 1) * GENE_COUNT * 2);
     this.count++;
     void SPECIES;
@@ -67,4 +68,4 @@ export class Creatures {
   getFlag(i: number, bit: number): boolean { return (this.flags[i] & bit) !== 0; }
   setFlag(i: number, bit: number, on: boolean): void { this.flags[i] = on ? this.flags[i] | bit : this.flags[i] & ~bit; }
 }
-export const FLAG_NAMED = 1, FLAG_HURT = 2, FLAG_PREGNANT = 4, FLAG_INFECTED = 8, FLAG_IMMUNE = 16;
+export const FLAG_NAMED = 1, FLAG_HURT = 2, FLAG_PREGNANT = 4, FLAG_INFECTED = 8, FLAG_IMMUNE = 16, FLAG_DISPERSED = 32;
