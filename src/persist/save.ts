@@ -4,7 +4,7 @@ import { SimEvent } from '../sim/events';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
-const VERSION = 1;
+const VERSION = 2; // bumped when the simulation rules changed: older saves would continue under different rules
 type TA = Float32Array | Uint8Array | Int32Array | Uint32Array | Int8Array;
 const WORLD_FIELDS = ['elevation','moisture','temperature','fertility','plant','nutrients','water','danger','wear','soil','carcass'] as const;
 const CREATURE_FIELDS = ['alive','species','tier','action','flags','sex','id','parentIdA','parentIdB','x','y','vx','vy','heading','energy','water','health','age','gest','mate','tx','ty','targetSlot','targetId','nextDecide','cause','dispUntil','genes','sire'] as const;

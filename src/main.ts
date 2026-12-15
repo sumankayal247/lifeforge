@@ -24,15 +24,15 @@ window.addEventListener('resize', resize); resize();
 function startWorld(s: number) { seed = s; selected = null; renderer.selected = 0; send({ type: 'start', seed: s, w: 256, h: 256, capacity: 20000 }); }
 worker.onmessage = (e: MessageEvent<ToMain>) => {
   const m = e.data;
-  if (m.type === 'init') { worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
+  if (m.type === 'init') { booting = false; worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
   else if (m.type === 'snap') { snap = m.snap; snapAt = performance.now(); renderer.pushSnapshot(m.snap); send({ type: 'recycle', buffer: m.snap.data }, [m.snap.data.buffer]); }
   else if (m.type === 'fields') renderer.setFields(m.plant, m.fertility, snap?.season ?? 0.5);
   else if (m.type === 'picked') { selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
   else if (m.type === 'events') { events = m.events; history = m.history; drawGraph(graph, history); renderFeed(); }
   else if (m.type === 'saved') { lastSaveAt = performance.now(); if (pendingExport) { download(m.data); pendingExport = false; } else putSave(m.data).catch(() => {}); }
-  else if (m.type === 'error') { message = m.message; setTimeout(() => (message = ''), 8000); }
+  else if (m.type === 'error') { message = m.message; setTimeout(() => (message = ''), 12000); if (booting) { booting = false; message = 'Your previous world was saved by an older version, so a new world was started. (' + m.message + ')'; clearSave().finally(() => startWorld(1)); } }
 };
-let pendingExport = false;
+let pendingExport = false, booting = true;
 function download(data: ArrayBuffer) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = `lifeforge-${seed}.lfrg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
 function renderFeed() {
