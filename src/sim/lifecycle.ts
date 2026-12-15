@@ -1,10 +1,10 @@
 import { SimContext, spawnCreature } from './context';
-import { SPECIES, GENE_COUNT } from './species';
+import { SPECIES, GENE_COUNT, inBreedingWindow } from './species';
 import { EventKind } from './events';
 import { inheritFrom, kinship, trait, Gene, metabolicCost, lifespanMult, fertilityMult } from './genetics';
 import { FLAG_PREGNANT, FLAG_INFECTED, FLAG_IMMUNE, FLAG_HURT } from './creatures';
 import { Action } from './actions';
-import { temperatureAt, seasonPhase } from './plants';
+import { seasonPhase } from './plants';
 
 export const CAUSE_OLD = 0, CAUSE_STARVE = 1, CAUSE_THIRST = 2, CAUSE_PREDATION = 3, CAUSE_DISEASE = 4, CAUSE_OTHER = 5;
 const G2 = GENE_COUNT * 2;
@@ -43,7 +43,7 @@ export function metabolize(ctx: SimContext, i: number): void {
   if (c.gest[i] > 0) burn *= 1.35;
   c.energy[i] -= burn;
   if (sp.smallFood > 0) { const cover = Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.3); c.energy[i] = Math.min(1, c.energy[i] + sp.smallFood * (0.4 + 0.6 * cover)); } // omnivory: rodents, insects, fruit
-  const temp = temperatureAt(ctx.world, cellOf(ctx, i), ctx.tick);
+  const temp = ctx.world.temperature[cellOf(ctx, i)] + 0.22 * ctx.warm - 0.11; // seasonal offset computed once per tick
   c.water[i] -= 0.0035 * (0.8 + 0.6 * moving) * (0.8 + 0.5 * Math.max(0, temp - 0.4));
   c.age[i] += 1;
   let cause = -1;
@@ -77,7 +77,7 @@ export function tryMate(ctx: SimContext, a: number, b: number): boolean {
   const c = ctx.c; if (!c.alive[a] || !c.alive[b] || c.species[a] !== c.species[b] || c.sex[a] === c.sex[b]) return false;
   const f = c.sex[a] === 0 ? a : b, m = f === a ? b : a, sp = SPECIES[c.species[f]];
   if (c.gest[f] !== 0 || c.gest[m] < 0 || c.age[f] < sp.adultAge || c.age[m] < sp.adultAge) return false;
-  const win = sp.breeding; if (win) { const ph = seasonPhase(ctx.tick); if (ph < win[0] || ph > win[1]) return false; } // breeding seasons
+  if (!inBreedingWindow(sp.breeding, seasonPhase(ctx.tick))) return false; // breeding seasons
   if (kinship(c, f, m, ctx.anc) >= 0.25) return false;
   c.gest[m] = -96; c.energy[m] -= 0.03;
   if (ctx.rng.next() > 0.85 * fertilityMult(c, f)) return false;

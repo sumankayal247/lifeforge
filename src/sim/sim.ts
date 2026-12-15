@@ -44,10 +44,10 @@ export class Sim {
       }
     };
     // starting densities follow real food-pyramid ratios: many small herbivores, fewer big ones,
-    // about 1 fox per 25 rabbits and 1 lion per 80 deer-sized prey (real predators need that much prey)
-    const rabbits = Math.max(30, Math.floor(land.length / 50)), deer = Math.max(20, Math.floor(land.length / 60));
+    // about 1 fox per 90 rabbits (a fox eats ~150 rabbits a year) and 1 lion per 80 deer-sized prey (real predators need that much prey)
+    const rabbits = Math.max(60, Math.floor(land.length / 14)), deer = Math.max(20, Math.floor(land.length / 60));
     place(RABBIT, rabbits, 6); place(DEER, deer, 5);
-    place(FOX, Math.max(2, Math.floor(rabbits / 25)), 2);
+    place(FOX, Math.max(2, Math.floor(rabbits / 90)), 2);
     place(LION, Math.max(2, Math.floor(deer / 80)), 2);
   }
 
@@ -55,7 +55,10 @@ export class Sim {
     const ctx = this.ctx, c = ctx.c;
     for (let s = 0; s < n; s++) {
       ctx.tick++;
+      ctx.warm = 0.5 - 0.5 * Math.cos(2 * Math.PI * seasonPhase(ctx.tick));
       ctx.hash.rebuild(c);
+      ctx.predGrid.fill(0);
+      for (let i = 0; i < c.high; i++) if (c.alive[i] && SPECIES[c.species[i]].diet === 'carnivore') ctx.predGrid[(Math.floor(c.y[i] / 8)) * ctx.predW + Math.floor(c.x[i] / 8)]++;
       if (ctx.tick % PLANT_STRIDE === 0) { growPlants(ctx.world, ctx.tick); weather(ctx.world, ctx.tick); decayFields(ctx.world, PLANT_STRIDE); }
       for (let i = 0; i < c.high; i++) if (c.alive[i]) stepCreature(ctx, i);
       if (ctx.tick % 96 === 0) outbreakCheck(ctx);

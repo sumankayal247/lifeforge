@@ -33,6 +33,11 @@ export class Memory {
     const o = i * this.slots;
     for (let s = o; s < o + this.slots; s++) { this.mw[s] *= f; if (this.mw[s] < 0.03) { this.kind[s] = -1; this.mw[s] = 0; } }
   }
+  /** drop remembered places of this kind near (x,y): used when a remembered spot turns out to be empty */
+  forget(i: number, kind: number, x: number, y: number, r = 4): void {
+    const o = i * this.slots;
+    for (let s = o; s < o + this.slots; s++) if (this.kind[s] === kind && Math.abs(this.mx[s] - x) < r && Math.abs(this.my[s] - y) < r) { this.kind[s] = -1; this.mw[s] = 0; }
+  }
   count(i: number): number { let n = 0; const o = i * this.slots; for (let s = o; s < o + this.slots; s++) if (this.kind[s] >= 0) n++; return n; }
   export(i: number): { kind: number; x: number; y: number; w: number }[] {
     const o = i * this.slots; const out = [];

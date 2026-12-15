@@ -4,7 +4,7 @@ import { ACTION_NAMES } from '../sim/actions';
 import { TICKS_PER_YEAR } from '../sim/plants';
 const GENES = ['speed', 'senses', 'endurance', 'metabolism', 'fertility', 'lifespan', 'disease resist', 'boldness', 'social', 'vigilance', 'patience', 'habitat'];
 const MEM = ['food', 'water', 'danger'];
-const bar = (v: number, col: string) => `<span style="display:inline-block;width:60px;height:6px;background:#1b2b22;border-radius:3px;vertical-align:middle"><span style="display:block;width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%;height:6px;background:${col};border-radius:3px"></span></span>`;
+const bar = (v: number, col: string) => `<span style="display:inline-block;width:44px;height:6px;background:#1b2b22;border-radius:3px;vertical-align:middle"><span style="display:block;width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%;height:6px;background:${col};border-radius:3px"></span></span>`;
 export function renderInspector(el: HTMLElement, i: CreatureInfo | null): void {
   if (!i) { el.innerHTML = '<div style="opacity:.6;padding:4px 0">Click a creature to inspect it. F follows it.</div>'; return; }
   const sp = SPECIES[i.species];

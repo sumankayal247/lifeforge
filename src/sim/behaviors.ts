@@ -48,8 +48,8 @@ function attack(ctx: SimContext, i: number, prey: number): void {
   let p = 0.26 * (speedMult(c, i) / speedMult(c, prey)) * (0.85 + 0.5 * trait(c, i, Gene.Patience)) * (1 - 0.4 * cover) / (1 + 0.07 * herd);
   if (c.age[prey] < ps.adultAge) p *= 1.5; if (c.getFlag(prey, FLAG_HURT)) p *= 1.3;
   p = Math.max(0.03, Math.min(0.7, p));
-  c.energy[i] -= 0.012;
-  if (ctx.rng.next() < p) {
+  c.energy[i] -= 0.012; ctx.stats.attacks++;
+  if (ctx.rng.next() < p) { ctx.stats.kills++;
     c.energy[i] = Math.min(1, c.energy[i] + 0.12 + ps.mass * 1.8); c.health[i] = Math.min(1, c.health[i] + 0.02);
     ctx.mem.remember(i, MEM_FOOD, c.x[prey], c.y[prey], 0.9);
     die(ctx, prey, CAUSE_PREDATION);
@@ -97,7 +97,7 @@ export function act(ctx: SimContext, i: number): void {
         const cell = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
         if (w.carcass[cell] > 0.02) { const take = Math.min(w.carcass[cell], 0.05); w.carcass[cell] -= take; c.energy[i] = Math.min(1, c.energy[i] + take * 1.5); c.vx[i] = 0; c.vy[i] = 0; }
         else if (Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 0.8) move(ctx, i, c.tx[i], c.ty[i], 0.7);
-        else c.nextDecide[i] = ctx.tick;
+        else { ctx.mem.forget(i, MEM_FOOD, c.x[i], c.y[i]); c.nextDecide[i] = ctx.tick; } // nothing here: give up this spot and go looking elsewhere
       }
       break;
     }

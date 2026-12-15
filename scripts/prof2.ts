@@ -1,0 +1,14 @@
+import { Sim } from '../src/sim/sim';
+import { decide } from '../src/sim/ai';
+import { act } from '../src/sim/behaviors';
+import { metabolize, stepGestation, juvenileFeed } from '../src/sim/lifecycle';
+const s = new Sim(7, { w: 256, h: 256, capacity: 20000 }); s.step(3000);
+const ctx = s.ctx, c = ctx.c; ctx.hash.rebuild(c);
+const idx: number[] = []; for (let i = 0; i < c.high; i++) if (c.alive[i]) idx.push(i);
+const time = (name: string, fn: (i: number) => void, reps: number) => { const t = performance.now(); for (let r = 0; r < reps; r++) for (const i of idx) fn(i); const dt = performance.now() - t; console.log(name.padEnd(12), (dt / reps / idx.length * 1000).toFixed(2), 'µs per creature-call'); };
+console.log('n', idx.length);
+time('decide', i => decide(i, ctx), 20);
+time('act', i => act(ctx, i), 20);
+time('metabolize', i => { if (c.alive[i]) { const e = c.energy[i], h = c.health[i], w = c.water[i], a = c.age[i]; metabolize(ctx, i); c.energy[i] = e; c.health[i] = h; c.water[i] = w; c.age[i] = a; } }, 20);
+time('gestation', i => stepGestation(ctx, i), 20);
+time('juvFeed', i => juvenileFeed(ctx, i), 20);

@@ -1,5 +1,5 @@
 import { SimContext } from './context';
-import { SPECIES } from './species';
+import { SPECIES, inBreedingWindow } from './species';
 import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
@@ -124,10 +124,15 @@ export function decide(i: number, ctx: SimContext): Action {
   } else {
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
     const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5);
-    if (eff > 0 && c.energy[i] < 0.8) {
+    if ((eff > 0 && c.energy[i] < 0.8) || c.energy[i] < 0.92) {
       const kinds = hunger > 0.65 ? sp.hunts : sp.hunts.filter(k => SPECIES[k].mass >= 0.12 * sp.mass); // prey much smaller than the hunter is not worth a chase unless starving (lions skip rabbits, foxes take them)
       const prey = kinds.length ? nearestOf(ctx, i, kinds, sense, true) : -1;
-      if (prey >= 0) consider(Action.Hunt, eff * 3 + 0.2, c.x[prey], c.y[prey], prey);
+      if (prey >= 0) {
+        const dist = Math.hypot(c.x[prey] - c.x[i], c.y[prey] - c.y[i]);
+        consider(Action.Hunt, eff * 3 + 0.2, c.x[prey], c.y[prey], prey);
+        // opportunistic hunting: predators take easy prey that is right in front of them even when not starving
+        if (eff <= 0 && dist < sense * 0.35 && c.energy[i] < 0.92) consider(Action.Hunt, 0.5, c.x[prey], c.y[prey], prey);
+      }
       else {
         const car = findCarcass(ctx, i, sense);
         if (car) consider(Action.Hunt, eff * 2.6 + 0.2, car.x, car.y);
@@ -136,7 +141,7 @@ export function decide(i: number, ctx: SimContext): Action {
     }
   }
   // Mate
-  const win = sp.breeding, inSeason = !win || (seasonPhase(ctx.tick) >= win[0] && seasonPhase(ctx.tick) <= win[1]);
+  const inSeason = inBreedingWindow(sp.breeding, seasonPhase(ctx.tick));
   if (inSeason && adult && c.health[i] > 0.7 && c.energy[i] > 0.45 && c.water[i] > 0.4 && c.gest[i] === 0 && c.age[i] < sp.maxAge * 0.85) {
     const n = ctx.hash.query(c.x[i], c.y[i], sense * 3.5, ctx.scratch); let bj = -1, bd = Infinity; // mates are found by calls and scent over long range
     for (let k = 0; k < n; k++) {
@@ -171,6 +176,14 @@ export function decide(i: number, ctx: SimContext): Action {
   return best;
 }
 
+/** True if any predator occupies a coarse block within `range` of creature i (conservative; exact test follows). */
+function predatorBlockNear(ctx: SimContext, i: number, range: number): boolean {
+  const c = ctx.c, W = ctx.predW, H = Math.ceil(ctx.world.h / 8);
+  const x0 = Math.max(0, Math.floor((c.x[i] - range) / 8)), x1 = Math.min(W - 1, Math.floor((c.x[i] + range) / 8));
+  const y0 = Math.max(0, Math.floor((c.y[i] - range) / 8)), y1 = Math.min(H - 1, Math.floor((c.y[i] + range) / 8));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ctx.predGrid[y * W + x] > 0) return true;
+  return false;
+}
 /** One tick for one creature: decide when needed (event-driven), act, metabolise, reproduce. */
 export function stepCreature(ctx: SimContext, i: number): void {
   const c = ctx.c; if (!c.alive[i]) return;
@@ -180,7 +193,8 @@ export function stepCreature(ctx: SimContext, i: number): void {
   // cheap threat scan for prey every 4 ticks (event: predator appeared)
   if (!need && SPECIES[c.species[i]].flees.length && a !== Action.Flee && ((ctx.tick + c.id[i]) & 3) === 0) {
     const sp = SPECIES[c.species[i]];
-    if (nearestOf(ctx, i, sp.flees, sp.baseSense * senseMult(c, i) * 0.8) >= 0) need = true;
+    const rg = sp.baseSense * senseMult(c, i) * 0.8;
+    if (predatorBlockNear(ctx, i, rg) && nearestOf(ctx, i, sp.flees, rg) >= 0) need = true;
   }
   if (need) decide(i, ctx);
   act(ctx, i);

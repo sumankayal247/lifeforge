@@ -33,7 +33,7 @@ export class Renderer {
     if (cv.width === 0 || cv.height === 0) return;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0b1410'; g.fillRect(0, 0, cv.width, cv.height);
     if (this.terrain) {
-      const a = cam.worldToScreen(0, 0); g.imageSmoothingEnabled = cam.zoom < 6; g.imageSmoothingQuality = 'high';
+      const a = cam.worldToScreen(0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
       g.drawImage(this.terrain.canvas as CanvasImageSource, a.x, a.y, this.worldW * cam.zoom, this.worldH * cam.zoom);
     }
     const data = this.cur ?? snap.data, n = this.cur ? this.curCount : snap.count; const vis = cam.visible(this.worldW, this.worldH);
