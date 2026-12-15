@@ -1,5 +1,7 @@
 # LIFEFORGE
 
+**Play it:** <a href="https://sumankayal247.github.io/lifeforge/" target="_blank" rel="noopener noreferrer">https://sumankayal247.github.io/lifeforge/</a> (opens in a new tab; GitHub's own README view ignores `target`, so Ctrl/Cmd-click or middle-click there to open a new tab)
+
 A browser artificial-life world: terrain, seasons, plants, and rabbits, deer, foxes and lions with genes, needs, memory,
 breeding seasons, disease, dispersal and death. Everything is simulated (nothing is scripted) and deterministic from a seed.
 Runs entirely in the browser, offline after loading. Free and open source tooling only.
