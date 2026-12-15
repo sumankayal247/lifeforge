@@ -33,4 +33,6 @@ export class Rng {
   fork(label: number): Rng { return new Rng(this.s * 31 + label * 7919 + 1); }
   getState(): number { return this.s; }
   setState(s: number): void { this.s = s >>> 0; this.spare = null; }
+  getSpare(): number | null { return this.spare; }
+  setSpare(v: number | null): void { this.spare = v; }
 }

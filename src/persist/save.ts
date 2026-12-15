@@ -1,0 +1,71 @@
+import { Sim } from '../sim/sim';
+import { World } from '../sim/world';
+import { SimEvent } from '../sim/events';
+
+export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
+const MAGIC = 0x4752464c; // 'LFRG' little endian
+const VERSION = 1;
+type TA = Float32Array | Uint8Array | Int32Array | Uint32Array | Int8Array;
+const WORLD_FIELDS = ['elevation','moisture','temperature','fertility','plant','nutrients','water','danger','wear','soil','carcass'] as const;
+const CREATURE_FIELDS = ['alive','species','tier','action','flags','sex','id','parentIdA','parentIdB','x','y','vx','vy','heading','energy','water','health','age','gest','mate','tx','ty','targetSlot','targetId','nextDecide','cause','dispUntil','genes','sire'] as const;
+const CTORS: Record<string, new (b: ArrayBufferLike, o: number, l: number) => TA> = { f32: Float32Array, u8: Uint8Array, i32: Int32Array, u32: Uint32Array, i8: Int8Array };
+const kindOf = (a: TA): string => a instanceof Float32Array ? 'f32' : a instanceof Uint8Array ? 'u8' : a instanceof Int32Array ? 'i32' : a instanceof Uint32Array ? 'u32' : 'i8';
+
+export function serialize(sim: Sim): ArrayBuffer {
+  const ctx = sim.ctx, c = ctx.c, w = ctx.world;
+  const blobs: { name: string; arr: TA }[] = [];
+  for (const f of WORLD_FIELDS) blobs.push({ name: 'w.' + f, arr: (w as unknown as Record<string, TA>)[f] });
+  for (const f of CREATURE_FIELDS) blobs.push({ name: 'c.' + f, arr: (c as unknown as Record<string, TA>)[f] });
+  blobs.push({ name: 'c.free', arr: Int32Array.from(c.freeList()) });
+  ctx.mem.buffers().forEach((b, k) => blobs.push({ name: 'm.' + k, arr: b as TA }));
+  ctx.anc.exportBuffers().forEach((b, k) => blobs.push({ name: 'a.' + k, arr: b }));
+  const header = {
+    seed: sim.seed, w: w.w, h: w.h, capacity: c.capacity, tick: ctx.tick, rng: ctx.rng.getState(), spare: ctx.rng.getSpare(),
+    count: c.count, high: c.high, nextId: c.nextId, pop: Array.from(ctx.pop), everLived: Array.from(ctx.everLived), extinctAt: Array.from(ctx.extinctAt),
+    starveCount: Array.from(ctx.starveCount), starveWindow: Array.from(ctx.starveWindow), stats: ctx.stats, params: ctx.params,
+    events: ctx.events.toArray(), history: sim.history.samples, memSlots: ctx.mem.slots,
+    blobs: [] as { name: string; kind: string; length: number; offset: number }[],
+  };
+  let off = 0; const pad = (n: number) => (n + 3) & ~3;
+  for (const b of blobs) { header.blobs.push({ name: b.name, kind: kindOf(b.arr), length: b.arr.length, offset: off }); off = pad(off + b.arr.byteLength); }
+  const hb = new TextEncoder().encode(JSON.stringify(header)); const headerEnd = pad(12 + hb.length);
+  const out = new ArrayBuffer(headerEnd + off); const dv = new DataView(out);
+  dv.setUint32(0, MAGIC, true); dv.setUint32(4, VERSION, true); dv.setUint32(8, hb.length, true);
+  new Uint8Array(out, 12, hb.length).set(hb);
+  const u8 = new Uint8Array(out);
+  header.blobs.forEach((bl, k) => u8.set(new Uint8Array(blobs[k].arr.buffer, blobs[k].arr.byteOffset, blobs[k].arr.byteLength), headerEnd + bl.offset));
+  return out;
+}
+
+export function deserialize(buf: ArrayBuffer): Sim {
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength < 12) throw new SaveError('This file is empty or too short to be a LIFEFORGE save.');
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== MAGIC) throw new SaveError('This is not a LIFEFORGE save file.');
+  const ver = dv.getUint32(4, true); if (ver !== VERSION) throw new SaveError(`This save is version ${ver}; this build reads version ${VERSION}.`);
+  const hl = dv.getUint32(8, true); if (12 + hl > buf.byteLength) throw new SaveError('The save file is cut off (header incomplete).');
+  let h: any;
+  try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hl))); } catch { throw new SaveError('The save header is damaged.'); }
+  const headerEnd = (12 + hl + 3) & ~3;
+  const get = new Map<string, TA>();
+  for (const bl of h.blobs as { name: string; kind: string; length: number; offset: number }[]) {
+    const C = CTORS[bl.kind]; if (!C) throw new SaveError('Unknown data type in save.');
+    const start = headerEnd + bl.offset, bytes = bl.length * (C as any).BYTES_PER_ELEMENT;
+    if (start + bytes > buf.byteLength) throw new SaveError('The save file is cut off (data incomplete).');
+    get.set(bl.name, new C(buf.slice(start, start + bytes), 0, bl.length));
+  }
+  const need = (n: string) => { const a = get.get(n); if (!a) throw new SaveError('The save is missing data: ' + n); return a; };
+  if (!(h.w > 0 && h.h > 0 && h.capacity > 0)) throw new SaveError('The save header has invalid sizes.');
+  const world = new World(h.w, h.h);
+  for (const f of WORLD_FIELDS) { const a = need('w.' + f) as Float32Array; if (a.length !== h.w * h.h) throw new SaveError('World data size does not match.'); (world as any)[f] = a; }
+  const sim = new Sim(h.seed, { w: h.w, h: h.h, capacity: h.capacity }, world);
+  const ctx = sim.ctx, c = ctx.c;
+  for (const f of CREATURE_FIELDS) { const a = need('c.' + f); const dst = (c as any)[f] as TA; if (a.length !== dst.length) throw new SaveError('Creature data size does not match.'); (dst as any).set(a); }
+  c.count = h.count; c.high = h.high; c.nextId = h.nextId; c.setFreeList(Array.from(need('c.free') as Int32Array));
+  const mb = ctx.mem.buffers(); mb.forEach((dst, k) => { const a = need('m.' + k); if (a.length !== dst.length) throw new SaveError('Memory data size does not match.'); (dst as any).set(a); });
+  ctx.anc.importBuffers([0, 1, 2].map(k => need('a.' + k) as Uint32Array));
+  ctx.tick = h.tick; ctx.rng.setState(h.rng); ctx.rng.setSpare(h.spare ?? null);
+  ctx.pop.set(h.pop); ctx.everLived.set(h.everLived); ctx.extinctAt.set(h.extinctAt); ctx.starveCount.set(h.starveCount); ctx.starveWindow.set(h.starveWindow);
+  Object.assign(ctx.stats, h.stats); Object.assign(ctx.params, h.params);
+  ctx.events.restore(h.events as SimEvent[]); sim.history.samples = h.history ?? [];
+  return sim;
+}

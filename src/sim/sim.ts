@@ -43,11 +43,12 @@ export class Sim {
         }
       }
     };
-    // starting densities follow the usual pyramid: many small herbivores, fewer large ones, very few top predators
-    place(RABBIT, Math.max(24, Math.floor(land.length / 70)), 6);
-    place(DEER, Math.max(14, Math.floor(land.length / 90)), 5);
-    place(FOX, Math.max(4, Math.floor(land.length / 400)), 2);
-    place(LION, Math.max(3, Math.floor(land.length / 1200)), 3);
+    // starting densities follow real food-pyramid ratios: many small herbivores, fewer big ones,
+    // about 1 fox per 25 rabbits and 1 lion per 80 deer-sized prey (real predators need that much prey)
+    const rabbits = Math.max(30, Math.floor(land.length / 50)), deer = Math.max(20, Math.floor(land.length / 60));
+    place(RABBIT, rabbits, 6); place(DEER, deer, 5);
+    place(FOX, Math.max(2, Math.floor(rabbits / 25)), 2);
+    place(LION, Math.max(2, Math.floor(deer / 80)), 2);
   }
 
   step(n = 1): void {

@@ -1,3 +1,4 @@
+export type FromMain = Command | { type: 'start'; seed: number; w: number; h: number; capacity: number };
 export type Command =
   | { type: 'speed'; value: number }
   | { type: 'spawn'; species: number; x: number; y: number; n: number }

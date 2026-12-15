@@ -24,6 +24,8 @@ export class Creatures {
   /** 2 alleles per gene, 0..255 */ genes: Uint8Array;
   /** snapshot of the father's alleles for a pregnancy (he may die before the birth) */ sire: Uint8Array;
   private free: number[] = [];
+  freeList(): number[] { return this.free; }
+  setFreeList(f: number[]): void { this.free = f; }
   constructor(capacity: number) {
     this.capacity = capacity; const n = capacity;
     this.alive = new Uint8Array(n); this.species = new Uint8Array(n); this.tier = new Uint8Array(n);
