@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>LIFEFORGE</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#0b1410;color:#dfe8d8;font:13px system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;left:8px;top:8px;background:#0b1410cc;padding:8px 10px;border-radius:8px;max-width:340px;line-height:1.4}
+#side{position:fixed;right:8px;top:8px;width:300px;background:#0b1410cc;padding:8px 10px;border-radius:8px;max-height:92vh;overflow:auto}
+#graph{width:100%;height:90px;display:block;background:#06100c;border-radius:4px}
+#feed div{font-size:12px;opacity:.9;padding:1px 0;cursor:pointer}
+button{background:#1d3a2a;color:#dfe8d8;border:1px solid #2f5a42;border-radius:4px;padding:2px 8px;cursor:pointer}</style></head>
+<body><canvas id="view"></canvas><div id="hud"></div><div id="side"><canvas id="graph" width="280" height="90"></canvas><div id="inspect"></div><div id="feed"></div></div>
+<script type="module" src="/src/main.ts"></script></body></html>
