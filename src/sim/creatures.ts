@@ -1,0 +1,69 @@
+import { SPECIES, GENE_COUNT } from './species';
+
+/** Structure-of-arrays creature store. Slots are reused; `id` is the stable identity (never reused). */
+export class Creatures {
+  readonly capacity: number;
+  count = 0;
+  /** highest used slot + 1 (iteration bound) */
+  high = 0;
+  nextId = 1;
+  alive: Uint8Array; species: Uint8Array;
+  /** 0 full simulation, 1 coarse (reserved for slice 5) */ tier: Uint8Array;
+  action: Uint8Array;
+  /** bit0 named, bit1 hurt, bit2 pregnant, bit3 infected, bit4 immune */ flags: Uint8Array;
+  sex: Uint8Array;
+  id: Uint32Array; parentIdA: Uint32Array; parentIdB: Uint32Array;
+  x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array; heading: Float32Array;
+  energy: Float32Array; water: Float32Array; health: Float32Array; age: Float32Array;
+  /** pregnancy timer (ticks left), 0 = not pregnant */ gest: Float32Array;
+  /** father's id for the pregnancy */ mate: Uint32Array;
+  tx: Float32Array; ty: Float32Array;
+  targetSlot: Int32Array; targetId: Uint32Array;
+  nextDecide: Uint32Array; cause: Uint8Array;
+  /** 2 alleles per gene, 0..255 */ genes: Uint8Array;
+  private free: number[] = [];
+  constructor(capacity: number) {
+    this.capacity = capacity; const n = capacity;
+    this.alive = new Uint8Array(n); this.species = new Uint8Array(n); this.tier = new Uint8Array(n);
+    this.action = new Uint8Array(n); this.flags = new Uint8Array(n); this.sex = new Uint8Array(n);
+    this.id = new Uint32Array(n); this.parentIdA = new Uint32Array(n); this.parentIdB = new Uint32Array(n);
+    this.x = new Float32Array(n); this.y = new Float32Array(n); this.vx = new Float32Array(n); this.vy = new Float32Array(n); this.heading = new Float32Array(n);
+    this.energy = new Float32Array(n); this.water = new Float32Array(n); this.health = new Float32Array(n); this.age = new Float32Array(n);
+    this.gest = new Float32Array(n); this.mate = new Uint32Array(n);
+    this.tx = new Float32Array(n); this.ty = new Float32Array(n);
+    this.targetSlot = new Int32Array(n).fill(-1); this.targetId = new Uint32Array(n);
+    this.nextDecide = new Uint32Array(n); this.cause = new Uint8Array(n);
+    this.genes = new Uint8Array(n * GENE_COUNT * 2);
+  }
+  spawn(species: number, x: number, y: number): number {
+    let i: number;
+    if (this.free.length) i = this.free.pop()!;
+    else if (this.high < this.capacity) i = this.high++;
+    else return -1;
+    this.alive[i] = 1; this.species[i] = species; this.tier[i] = 0; this.action[i] = 0; this.flags[i] = 0; this.sex[i] = 0;
+    this.id[i] = this.nextId++; this.parentIdA[i] = 0; this.parentIdB[i] = 0;
+    this.x[i] = x; this.y[i] = y; this.vx[i] = 0; this.vy[i] = 0; this.heading[i] = 0;
+    this.energy[i] = 0.8; this.water[i] = 0.8; this.health[i] = 1; this.age[i] = 0;
+    this.gest[i] = 0; this.mate[i] = 0; this.tx[i] = x; this.ty[i] = y;
+    this.targetSlot[i] = -1; this.targetId[i] = 0; this.nextDecide[i] = 0; this.cause[i] = 0;
+    this.genes.fill(127, i * GENE_COUNT * 2, (i + 1) * GENE_COUNT * 2);
+    this.count++;
+    void SPECIES;
+    return i;
+  }
+  kill(i: number, cause: number): void {
+    if (!this.alive[i]) return;
+    this.alive[i] = 0; this.cause[i] = cause; this.count--; this.free.push(i);
+    if (i === this.high - 1) { /* keep high; free list handles reuse */ }
+  }
+  forEachAlive(fn: (i: number) => void): void {
+    for (let i = 0; i < this.high; i++) if (this.alive[i]) fn(i);
+  }
+  /** valid slot for a remembered (slot,id) pair, else -1 */
+  resolve(slot: number, id: number): number {
+    return slot >= 0 && slot < this.high && this.alive[slot] && this.id[slot] === id ? slot : -1;
+  }
+  getFlag(i: number, bit: number): boolean { return (this.flags[i] & bit) !== 0; }
+  setFlag(i: number, bit: number, on: boolean): void { this.flags[i] = on ? this.flags[i] | bit : this.flags[i] & ~bit; }
+}
+export const FLAG_NAMED = 1, FLAG_HURT = 2, FLAG_PREGNANT = 4, FLAG_INFECTED = 8, FLAG_IMMUNE = 16;
