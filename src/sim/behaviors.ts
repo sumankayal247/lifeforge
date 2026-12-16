@@ -74,6 +74,16 @@ export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: n
   const cell = w.idx(Math.floor(nx), Math.floor(ny)); w.wear[cell] = Math.min(1, w.wear[cell] + 0.0008);
 }
 
+/** Other lions working the same animal, up to two. */
+function packmates(ctx: SimContext, i: number, prey: number): number {
+  const c = ctx.c, n = ctx.hash.query(c.x[prey], c.y[prey], 9, ctx.scratch2);
+  let m = 0;
+  for (let k = 0; k < n && m < 2; k++) {
+    const j = ctx.scratch2[k];
+    if (j !== i && c.alive[j] && c.species[j] === 2 && c.age[j] >= SPECIES[2].adultAge && (c.action[j] === Action.Hunt || c.action[j] === Action.Stalk) && c.targetSlot[j] === prey && c.targetId[j] === c.id[prey]) m++;
+  }
+  return m;
+}
 /** Chance that one strike kills. Juveniles are slower, weaker and naive, so they are caught far more often. */
 export function attackChance(ctx: SimContext, i: number, prey: number): number {
   const c = ctx.c, ps = SPECIES[c.species[prey]];
@@ -82,6 +92,7 @@ export function attackChance(ctx: SimContext, i: number, prey: number): number {
   const cover = Math.min(1, ctx.world.plant[ctx.world.idx(Math.floor(c.x[prey]), Math.floor(c.y[prey]))] / 0.6);
   // about one rush in four ends in a kill for lions in the field; only the nearest few herd-mates get in a hunter's way
   let p = 0.45 * (speedMult(c, i) / speedMult(c, prey)) * (0.85 + 0.5 * trait(c, i, Gene.Patience)) * (1 - 0.4 * cover) / (1 + 0.07 * Math.min(herd, 5));
+  if (c.species[i] === 2) p *= 1 + 0.4 * packmates(ctx, i, prey); // two or three lions succeed far more often than one
   if (c.age[prey] < ps.adultAge) p *= 2.2 - 1.2 * (c.age[prey] / ps.adultAge); if (c.getFlag(prey, FLAG_HURT)) p *= 1.3;
   return Math.max(0.03, Math.min(0.85, p));
 }
@@ -138,7 +149,7 @@ export function separate(ctx: SimContext, i: number): void {
   let px = 0, py = 0, seen = 0;
   for (let k = 0; k < n && seen < 6; k++) {
     const j = ctx.scratch2[k];
-    if (j === i || !c.alive[j] || c.action[j] === Action.Carried || (c.targetSlot[i] === j && c.targetId[i] === c.id[j])) continue;
+    if (j === i || !c.alive[j] || c.action[j] === Action.Carried || c.action[j] === Action.Underground || (c.targetSlot[i] === j && c.targetId[i] === c.id[j])) continue;
     let dx = c.x[i] - c.x[j], dy = c.y[i] - c.y[j], d = Math.hypot(dx, dy);
     if (d >= gap) continue;
     if (d < 1e-3) { const a = (c.id[i] % 16) * 0.3927; dx = Math.cos(a); dy = Math.sin(a); d = 1e-3; } else { dx /= d; dy /= d; }
@@ -201,6 +212,12 @@ export function act(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Flee: {
+      // a rabbit with its hole close by makes for it, and is gone once it gets there
+      if (c.species[i] === 0 && c.homeX[i] >= 0 && ctx.tick >= c.alarmCool[i]) {
+        const hd = Math.hypot(c.homeX[i] - c.x[i], c.homeY[i] - c.y[i]);
+        if (hd < 1.6) { c.action[i] = Action.Underground; c.targetSlot[i] = -1; c.targetId[i] = 0; c.pause[i] = 0; c.vx[i] = 0; c.vy[i] = 0; break; }
+        if (hd < 8) { move(ctx, i, c.homeX[i], c.homeY[i], 1.0); break; }
+      }
       // (tx,ty) or the live slot is where the danger is; the animal picks its own way out
       const e = escapePoint(ctx, i, slot >= 0 ? c.x[slot] : c.tx[i], slot >= 0 ? c.y[slot] : c.ty[i]);
       move(ctx, i, e.x, e.y, 1.0);
@@ -227,6 +244,13 @@ export function act(ctx: SimContext, i: number): void {
     case Action.Stalk: {
       if (slot < 0) { c.nextDecide[i] = ctx.tick; c.vx[i] = 0; c.vy[i] = 0; break; }
       const dist = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]), prey = c.action[slot];
+      if (prey === Action.Underground) { c.action[i] = Action.Wander; c.targetSlot[i] = -1; c.targetId[i] = 0; c.nextDecide[i] = ctx.tick + 4; c.vx[i] = 0; c.vy[i] = 0; break; }
+      if (prey === Action.Flee && c.species[i] === 2) { // a companion has sprung the trap: go with it
+        const nl = ctx.hash.query(c.x[i], c.y[i], 16, ctx.scratch2);
+        let rush = false;
+        for (let k = 0; k < nl && !rush; k++) { const m = ctx.scratch2[k]; if (m !== i && c.alive[m] && c.species[m] === 2 && c.action[m] === Action.Hunt && c.targetSlot[m] === slot && c.targetId[m] === c.id[slot]) rush = true; }
+        if (rush) { c.action[i] = Action.Hunt; move(ctx, i, c.x[slot], c.y[slot], 1.7); break; }
+      }
       if (prey === Action.Flee) { c.action[i] = Action.Rest; c.targetSlot[i] = -1; c.targetId[i] = 0; c.nextDecide[i] = ctx.tick + 6; c.vx[i] = 0; c.vy[i] = 0; break; } // blown: let it go
       if (dist <= RUSH[c.species[i]]) { c.action[i] = Action.Hunt; move(ctx, i, c.x[slot], c.y[slot], 1.0); break; }
       if (++c.pause[i] > STALK_PATIENCE) { // it is not happening: go and try somewhere else
@@ -249,6 +273,7 @@ export function act(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Hunt: {
+      if (slot >= 0 && c.action[slot] === Action.Underground) { c.action[i] = Action.Wander; c.targetSlot[i] = -1; c.targetId[i] = 0; c.nextDecide[i] = ctx.tick + 4; c.vx[i] = 0; c.vy[i] = 0; break; }
       if (slot >= 0) {
         if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) < 1.1) { attack(ctx, i, slot); c.vx[i] = 0; c.vy[i] = 0; }
         else if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) > detectionRange(ctx, i, slot) * 1.5) c.nextDecide[i] = ctx.tick;

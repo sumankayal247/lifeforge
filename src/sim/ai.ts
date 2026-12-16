@@ -15,7 +15,7 @@ import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
 import { act, separate } from './behaviors';
-import { seasonPhase } from './plants';
+import { seasonPhase, TICKS_PER_YEAR as Y } from './plants';
 import { metabolize, stepGestation, juvenileFeed, diseaseStep, cellOf } from './lifecycle';
 import { FLAG_INFECTED, FLAG_DISPERSED } from './creatures';
 
@@ -37,7 +37,7 @@ function nearestOf(ctx: SimContext, i: number, kinds: number[], range: number, p
   for (let k = 0; k < n; k++) {
     const j = ctx.scratch[k]; if (j === i || !c.alive[j] || kinds.indexOf(c.species[j]) < 0) continue;
     const dx = c.x[j] - c.x[i], dy = c.y[j] - c.y[i]; const d = Math.hypot(dx, dy);
-    if (pred && (c.action[j] === Action.Carried || d > detectionRange(ctx, i, j) * (isHidden(ctx, j) ? 0.2 : 1))) continue;
+    if (pred && (c.action[j] === Action.Carried || c.action[j] === Action.Underground || d > detectionRange(ctx, i, j) * (isHidden(ctx, j) ? 0.2 : 1))) continue;
     if (pred && c.species[j] === HUMAN && groupDefended(ctx, j)) continue; // lions avoid groups of people
     // juveniles and hurt prey are easier targets
     const eff = d * (c.getFlag(j, 2) ? 0.8 : 1) * (c.age[j] < SPECIES[c.species[j]].adultAge ? 0.65 : 1) * (c.species[j] === HUMAN ? 1.6 : 1); // people are not a lion's first choice // predators prefer the young and the weak
@@ -185,6 +185,18 @@ export function decide(i: number, ctx: SimContext): Action {
         consider(Action.Feed, 0.9 + hunger * 2.5, ctx.bodies.x[meal], ctx.bodies.y[meal]);
         if (best === Action.Feed && before !== Action.Feed) { c.bodySlot[i] = meal; c.bodyId[i] = ctx.bodies.id[meal]; }
       }
+      // lions hunt together: if a companion is already working an animal, work the same one
+      if (c.species[i] === 2 && adult) {
+        const nl = ctx.hash.query(c.x[i], c.y[i], 16, ctx.scratch2);
+        for (let k = 0; k < nl; k++) {
+          const m = ctx.scratch2[k];
+          if (m === i || !c.alive[m] || c.species[m] !== 2 || (c.action[m] !== Action.Stalk && c.action[m] !== Action.Hunt)) continue;
+          const p = c.resolve(c.targetSlot[m], c.targetId[m]);
+          if (p < 0 || c.action[p] === Action.Underground) continue;
+          const how = c.action[m] === Action.Hunt || Math.hypot(c.x[p] - c.x[i], c.y[p] - c.y[i]) <= RUSH[2] ? Action.Hunt : Action.Stalk;
+          consider(how, 2.4, c.x[p], c.y[p], p); break;
+        }
+      }
       const prey = kinds.length ? nearestOf(ctx, i, kinds, sense, true) : -1;
       if (prey >= 0) {
         const dist = Math.hypot(c.x[prey] - c.x[i], c.y[prey] - c.y[i]);
@@ -205,6 +217,15 @@ export function decide(i: number, ctx: SimContext): Action {
     const far = Math.hypot(c.homeX[i] - c.x[i], c.homeY[i] - c.y[i]), leash = c.species[i] === 2 ? 45 : c.species[i] === 3 ? 25 : 12;
     if (far > leash) consider(Action.Wander, bestU + 0.06, c.homeX[i], c.homeY[i]);
   }
+  if (c.species[i] === 2 && (best === Action.Wander || best === Action.Rest)) {
+    const nl = ctx.hash.query(c.x[i], c.y[i], 45, ctx.scratch2);
+    let friend = -1, fd = Infinity;
+    for (let k = 0; k < nl; k++) {
+      const m = ctx.scratch2[k]; if (m === i || !c.alive[m] || c.species[m] !== 2 || c.action[m] === Action.Leave) continue;
+      const d = (c.x[m] - c.x[i]) ** 2 + (c.y[m] - c.y[i]) ** 2; if (d < fd) { fd = d; friend = m; }
+    }
+    if (friend >= 0 && fd > 100) consider(Action.Wander, Math.max(bestU + 0.05, 1), c.x[friend], c.y[friend]);
+  }
   // the pull of the group: drift back to the others when there is nothing more pressing
   if (best === Action.Wander || best === Action.Rest) {
     const herd = herdPull(ctx, i);
@@ -219,6 +240,23 @@ export function decide(i: number, ctx: SimContext): Action {
       const d = Math.hypot(c.x[j] - c.x[i], c.y[j] - c.y[i]); if (d < bd && kinship(c, i, j, ctx.anc) < 0.25) { bd = d; bj = j; }
     }
     if (bj >= 0) consider(Action.Mate, 1.15 * (0.35 + 0.65 * c.energy[i]) * (0.7 + 0.5 * trait(c, i, Gene.Fertility)), c.x[bj], c.y[bj], bj);
+  }
+  // Young foxes leave in their first autumn: about four in five males and one in three females, the males twice as far.
+  if (c.species[i] === 3 && !adult && c.parentIdA[i] && !c.getFlag(i, FLAG_DISPERSED) && c.age[i] > 0.45 * Y) {
+    const ph = seasonPhase(ctx.tick);
+    if (ph > 0.6 && ph < 0.88) {
+      c.setFlag(i, FLAG_DISPERSED, true);
+      const male = c.sex[i] === 1;
+      if (ctx.rng.next() < (male ? 0.8 : 0.35)) {
+        for (let tries = 0; tries < 16; tries++) {
+          const ang = ctx.rng.next() * Math.PI * 2, r = male ? 45 + ctx.rng.next() * 60 : 25 + ctx.rng.next() * 30, x = c.x[i] + Math.cos(ang) * r, y = c.y[i] + Math.sin(ang) * r;
+          if (x < 3 || y < 3 || x >= w.w - 3 || y >= w.h - 3) continue;
+          const cell = w.idx(Math.floor(x), Math.floor(y));
+          if (w.water[cell] > 0.5 || w.freshDist[cell] === 65535) continue;
+          c.homeX[i] = x; c.homeY[i] = y; c.parentIdA[i] = c.parentIdA[i]; c.dispUntil[i] = ctx.tick + 480; break;
+        }
+      }
+    }
   }
   // Natal dispersal: at maturity young males (and some females) leave their birth area for less crowded ground,
   // which is how empty country gets recolonised from surviving pockets and how inbreeding is avoided.
@@ -236,7 +274,7 @@ export function decide(i: number, ctx: SimContext): Action {
       c.tx[i] = bx; c.ty[i] = by; c.dispUntil[i] = ctx.tick + 400; c.homeX[i] = bx; c.homeY[i] = by; // a new life needs a new home
     }
   }
-  if (ctx.tick < c.dispUntil[i] && c.energy[i] > 0.3 && c.water[i] > 0.3 && Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 1.5) consider(Action.Wander, 0.95, c.tx[i], c.ty[i]);
+  if (ctx.tick < c.dispUntil[i] && c.homeX[i] >= 0 && c.energy[i] > 0.3 && c.water[i] > 0.3 && Math.hypot(c.homeX[i] - c.x[i], c.homeY[i] - c.y[i]) > 3) consider(Action.Wander, 0.97, c.homeX[i], c.homeY[i]);
   // Rest when comfortable (and at night)
   if ((best === Action.Stalk || best === Action.Watch) && c.action[i] !== best) c.pause[i] = 0; // a new stalk or stare starts its clock
   c.action[i] = best; c.tx[i] = tx; c.ty[i] = ty;
@@ -267,8 +305,21 @@ export function stepCreature(ctx: SimContext, i: number): void {
     if (predatorBlockNear(ctx, i, rg) && nearestOf(ctx, i, sp.flees, rg) >= 0) need = true;
   }
   if (leaving(ctx, i)) return;
+  if (c.action[i] === Action.Underground && !isHidden(ctx, i)) {
+    // down the hole: wait until the danger has moved off, or until hunger or thirst forces the issue
+    c.vx[i] = 0; c.vy[i] = 0; c.alarmDue[i] = 0;
+    if (c.pause[i] < 255) c.pause[i]++;
+    const danger = nearestOf(ctx, i, SPECIES[c.species[i]].flees, 5) >= 0;
+    if (c.pause[i] < 7 && c.energy[i] > 0.2 && c.water[i] > 0.2 && (danger || (c.pause[i] < 2 && c.species[i] === 0))) {
+      metabolize(ctx, i); if (!c.alive[i]) return;
+      if (c.getFlag(i, FLAG_INFECTED) && ((ctx.tick + c.id[i]) & 3) === 0) diseaseStep(ctx, i);
+      stepGestation(ctx, i); return;
+    }
+    c.action[i] = Action.Rest; c.pause[i] = 0; c.alarmCool[i] = ctx.tick + 6; c.nextDecide[i] = ctx.tick;
+  }
   if (isHidden(ctx, i) && c.species[i] !== 2) { // newborns lie still; freezing is their whole defence
-    c.action[i] = Action.Rest; c.vx[i] = 0; c.vy[i] = 0; c.alarmDue[i] = 0;
+    c.action[i] = c.species[i] === 0 || c.species[i] === 3 ? Action.Underground : Action.Rest; // kits are down in the nest or the den; fawns lie in the grass
+    c.vx[i] = 0; c.vy[i] = 0; c.alarmDue[i] = 0; c.pause[i] = 0;
     c.water[i] = Math.max(c.water[i], 0.6); // milk
     metabolize(ctx, i);
     if (c.alive[i]) juvenileFeed(ctx, i);

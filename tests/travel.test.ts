@@ -70,6 +70,7 @@ test('a good stalk can work: an average rabbit or deer has not noticed yet when 
 test('a rush from stalking distance reaches fleeing prey before the hunter runs out of breath', () => {
   for (const [hunter, prey] of [[LION, DEER], [FOX, RABBIT]] as const) {
     const ctx = arena(); const p = put(ctx, prey, 128, 128), h = put(ctx, hunter, 128 - RUSH[hunter], 128);
+    ctx.c.homeX[p] = -1; // caught out in the open, with no hole to dive into
     let reached = false;
     for (let t = 0; t < 4 && !reached; t++) {
       ctx.tick++; ctx.hash.rebuild(ctx.c);

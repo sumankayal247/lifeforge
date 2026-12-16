@@ -77,6 +77,10 @@ export class Renderer {
       }
       if (x < vis.x0 - margin || x > vis.x1 + margin || y < vis.y0 - margin || y > vis.y1 + margin) continue;
       const sp = data[o + 4], def = SPECIES[sp];
+      if (data[o + 5] === Action.Underground) { // out of sight: only the hole shows
+        if (cam.zoom >= 6) { const h = cam.worldToScreen(x, y), r = cam.zoom * (sp === 3 ? 0.55 : 0.38); g.fillStyle = 'rgba(120,96,64,.85)'; g.beginPath(); g.ellipse(h.x, h.y, r * 1.5, r * 0.75, 0, 0, 7); g.fill(); g.fillStyle = '#1b130b'; g.beginPath(); g.ellipse(h.x, h.y, r, r * 0.45, 0, 0, 7); g.fill(); }
+        continue;
+      }
       const juvenile = data[o + 7] < def.adultAge / def.maxAge;
       const s = cam.worldToScreen(x, y);
       if (SPRITE_CELLS[sp] * cam.zoom >= MIN_SPRITE_PX && (sp === HUMAN || near.length < this.maxSprites)) {

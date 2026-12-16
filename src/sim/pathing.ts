@@ -53,7 +53,7 @@ export function detour(w: World, x: number, y: number, tx: number, ty: number, s
 /** Hours without getting anywhere before a creature is considered stuck. */
 const PATIENCE = 24;
 /** Doing these on one spot for hours is normal. */
-const STATIONARY = new Set<number>([Action.Rest, Action.Watch, Action.Talk, Action.Carried, Action.Mourn, Action.Build, Action.Defend]);
+const STATIONARY = new Set<number>([Action.Rest, Action.Watch, Action.Talk, Action.Carried, Action.Mourn, Action.Build, Action.Defend, Action.Underground]);
 
 /** Call every tick. A creature that has been trying to go somewhere for a day without moving drops what it is doing and walks off. */
 export function unstick(ctx: SimContext, i: number): void {

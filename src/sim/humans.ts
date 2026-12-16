@@ -431,7 +431,7 @@ export function decideHuman(ctx: SimContext, i: number): Action {
   }
   if (perHead < 4 || hunger > 0.4) {
     if (years >= 15 && (c.sex[i] === 1 || h.traits[i * 5 + Trait.Curiosity] > 215) && perHead < 2.5) {
-      const prey = findNear(ctx, i, sense * 1.6, j => c.species[j] === DEER || c.species[j] === RABBIT);
+      const prey = findNear(ctx, i, sense * 1.6, j => (c.species[j] === DEER || c.species[j] === RABBIT) && c.action[j] !== Action.Underground);
       if (prey >= 0) return go(Action.Hunt, Reason.Hunt, c.x[prey], c.y[prey], prey, 10);
     }
     const f = bestForage(ctx, i, sense * (1.5 + curiosity));
