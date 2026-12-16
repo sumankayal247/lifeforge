@@ -1,6 +1,6 @@
 /** World coordinates are cells; (x,y) is the world point at the screen centre; zoom is pixels per cell. */
 export class Camera {
-  x = 128; y = 128; zoom = 3; minZoom = 1.2; maxZoom = 64;
+  x = 128; y = 128; zoom = 3; minZoom = 1.2; maxZoom = 110;
   constructor(public width: number, public height: number) {}
   resize(w: number, h: number): void { this.width = Math.max(0, w); this.height = Math.max(0, h); }
   screenToWorld(sx: number, sy: number): { x: number; y: number } {
