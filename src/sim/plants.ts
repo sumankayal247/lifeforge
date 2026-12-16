@@ -33,6 +33,8 @@ export function growPlants(world: World, tick: number, dt: number = PLANT_STRIDE
   const n = w * h;
   for (let i = 0; i < n; i++) {
     if (world.water[i] > 0.5) { plant[i] = 0; continue; }
+    // soil memory: slow recovery toward its long-term quality
+    if (fertility[i] < soil[i]) fertility[i] = Math.min(soil[i], fertility[i] + FERT_RECOVER * dt); // before the bare-ground check: desert has to be able to heal
     const K = capacity(world, i);
     if (K <= 0.0001) continue;
     const p = plant[i];
@@ -44,8 +46,6 @@ export function growPlants(world: World, tick: number, dt: number = PLANT_STRIDE
     plant[i] = p + g; nutrients[i] -= g;
     const dead = plant[i] * SENESCE * dt;
     plant[i] -= dead; nutrients[i] += dead;
-    // soil memory: slow recovery toward its long-term quality
-    if (fertility[i] < soil[i]) fertility[i] = Math.min(soil[i], fertility[i] + FERT_RECOVER * dt);
   }
   // diffusion of biomass (mass-conserving, 4-neighbour)
   const k = SPREAD * dt * 0.25;

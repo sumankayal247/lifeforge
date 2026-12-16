@@ -47,3 +47,10 @@ test('plant + nutrients is conserved (no creatures, no weather) within 0.1%', ()
   expect(Math.abs(total() - t0) / t0).toBeLessThan(0.001);
   for (let i = 0; i < w.w * w.h; i++) { expect(w.plant[i]).toBeGreaterThanOrEqual(0); expect(w.nutrients[i]).toBeGreaterThanOrEqual(0); }
 });
+test('ground grazed to nothing heals once it is left alone', () => {
+  const w = generateTerrain(1, 64, 64); const i = fertileCell(w);
+  w.fertility[i] = 0; w.plant[i] = 0; w.nutrients[i] = 2; w.temperature[i] = 0.5;
+  for (let t = 0; t < 2 * YEAR / 8; t++) growPlants(w, t * 8, 8);
+  expect(w.fertility[i]).toBeGreaterThan(0.15);
+  expect(w.plant[i]).toBeGreaterThan(0.02);
+});
