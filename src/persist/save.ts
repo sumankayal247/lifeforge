@@ -11,7 +11,7 @@ export class SaveError extends Error { constructor(msg: string) { super(msg); th
 const MAGIC = 0x4752464c; // 'LFRG' little endian
 const CREATURE_FIELDS_V10 = ['anchorX', 'anchorY', 'anchorAt'] as const;
 const CREATURE_FIELDS_V11 = ['wary', 'coverLove', 'gen'] as const;
-const VERSION = 11; // 11 learning; 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
+const VERSION = 12; // 12 visiting lions; 11 learning; 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
 const CREATURE_FIELDS_V8 = ['fat'] as const;
 const CREATURE_FIELDS_V7 = ['homeX', 'homeY'] as const;
 const CREATURE_FIELDS_V6 = ['bodySlot', 'bodyId'] as const;
@@ -40,6 +40,7 @@ export function serialize(sim: Sim): ArrayBuffer {
   for (const f of FLORA_FIELDS) blobs.push({ name: 'f.' + f, arr: ctx.flora[f] });
   for (const f of CREATURE_FIELDS_V10) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of CREATURE_FIELDS_V11) blobs.push({ name: 'c.' + f, arr: c[f] as TA });
+  blobs.push({ name: 'c.leaveAt', arr: c.leaveAt });
   for (const f of WORLD_FIELDS_V3) blobs.push({ name: 'w.' + f, arr: w[f] });
   for (const f of HUMAN_FIELDS) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
   for (const f of CAMP_FIELDS) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
@@ -47,7 +48,7 @@ export function serialize(sim: Sim): ArrayBuffer {
   ctx.mem.buffers().forEach((b, k) => blobs.push({ name: 'm.' + k, arr: b as TA }));
   ctx.anc.exportBuffers().forEach((b, k) => blobs.push({ name: 'a.' + k, arr: b }));
   const header = {
-    seed: sim.seed, w: w.w, h: w.h, capacity: c.capacity, tick: ctx.tick, rng: ctx.rng.getState(), spare: ctx.rng.getSpare(),
+    seed: sim.seed, nextVisit: ctx.nextVisit, w: w.w, h: w.h, capacity: c.capacity, tick: ctx.tick, rng: ctx.rng.getState(), spare: ctx.rng.getSpare(),
     count: c.count, high: c.high, nextId: c.nextId, pop: Array.from(ctx.pop), everLived: Array.from(ctx.everLived), extinctAt: Array.from(ctx.extinctAt),
     starveCount: Array.from(ctx.starveCount), starveWindow: Array.from(ctx.starveWindow), stats: ctx.stats, params: ctx.params,
     events: ctx.events.toArray(), history: sim.history.samples, memSlots: ctx.mem.slots,
@@ -118,6 +119,11 @@ export function deserialize(buf: ArrayBuffer): Sim {
   c.count = h.count; c.high = h.high; c.nextId = h.nextId; c.setFreeList(free);
   const mb = ctx.mem.buffers(); mb.forEach((dst, k) => { const a = need('m.' + k); if (a.length !== dst.length) throw new SaveError('Memory data size does not match.'); (dst as any).set(a); });
   ctx.anc.importBuffers([0, 1, 2].map(k => need('a.' + k) as Uint32Array));
+  if (ver >= 12) { const a = need('c.leaveAt'); if (a.length !== c.leaveAt.length) throw new SaveError('Creature data size does not match.'); c.leaveAt.set(a as Uint32Array); ctx.nextVisit = h.nextVisit ?? 0; }
+  else { // lions from an older world become visitors and will wander off in their own time
+    for (let i = 0; i < h.high; i++) if (c.alive[i] && c.species[i] === 2) { c.leaveAt[i] = h.tick + 240 + (c.id[i] % 480); c.gest[i] = 0; }
+    ctx.nextVisit = 0;
+  }
   ctx.tick = h.tick; ctx.rng.setState(h.rng); ctx.rng.setSpare(h.spare ?? null);
   ctx.pop.fill(0); for (let i = 0; i < c.high; i++) if (c.alive[i]) ctx.pop[c.species[i]]++; // recomputed, not trusted
   void h.pop; ctx.everLived.set(h.everLived); ctx.extinctAt.set(h.extinctAt); ctx.starveCount.set(h.starveCount); ctx.starveWindow.set(h.starveWindow);

@@ -21,7 +21,7 @@ export function describe(e: SimEvent, w: number, h: number): string {
     case EventKind.Extinction: return `The last ${name} died: extinct (${t})`;
     case EventKind.Famine: return `Famine among the ${name}s in the ${where} (${t})`;
     case EventKind.Outbreak: return `A disease outbreak began among the ${name}s in the ${where} (${t})`;
-    case EventKind.Migration: return `${e.a} ${name}s arrived from beyond the map (${t})`;
+    case EventKind.Migration: return e.b === 1 ? `The ${name}s have moved on (${t})` : `${e.a === 1 ? `A ${name}` : `${e.a} ${name}s`} wandered in from the ${where} (${t})`;
     case EventKind.HumanBirth: return `${nameOf(e.b, 0)} had a baby (${t})`;
     case EventKind.HumanDeath: { const age = e.b >> 4; return `${nameOf(e.a, (e.b >> 3) & 1)} ${HOW[e.b & 7]}, ${age < 1 ? 'in their first year' : 'aged ' + age} (${t})`; }
     case EventKind.Couple: return `${nameOf(e.a, 0)} and ${nameOf(e.b, 1)} became a couple (${t})`;

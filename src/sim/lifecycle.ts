@@ -36,7 +36,8 @@ export function die(ctx: SimContext, i: number, cause: number): void {
   }
   void def; ctx.pop[sp]--; ctx.stats.deaths++;
   c.kill(i, cause);
-  if (ctx.pop[sp] === 0 && ctx.everLived[sp]) { ctx.extinctAt[sp] = ctx.tick; ctx.events.push(ctx.tick, EventKind.Extinction, sp, 0, 0, 0, 0); }
+  // lions come from outside, so none here is not extinction
+  if (ctx.pop[sp] === 0 && ctx.everLived[sp] && sp !== 2) { ctx.extinctAt[sp] = ctx.tick; ctx.events.push(ctx.tick, EventKind.Extinction, sp, 0, 0, 0, 0); }
 }
 
 /** Per-tick body: energy, water, health, ageing. */
@@ -94,6 +95,7 @@ export function tryMate(ctx: SimContext, a: number, b: number): boolean {
   const c = ctx.c; if (!c.alive[a] || !c.alive[b] || c.species[a] !== c.species[b] || c.sex[a] === c.sex[b]) return false;
   const f = c.sex[a] === 0 ? a : b, m = f === a ? b : a, sp = SPECIES[c.species[f]];
   if (c.gest[f] !== 0 || c.gest[m] < 0 || c.age[f] < sp.adultAge || c.age[m] < sp.adultAge) return false;
+  if (c.species[f] === 2 && c.leaveAt[f]) return false; // visiting lions raise their families elsewhere
   if (!inBreedingWindow(sp.breeding, seasonPhase(ctx.tick))) return false; // breeding seasons
   if (kinship(c, f, m, ctx.anc) >= 0.25) return false;
   c.gest[m] = -96; c.energy[m] -= 0.03;

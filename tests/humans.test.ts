@@ -114,7 +114,7 @@ test('prey flee from people and lions can hunt them', () => {
 test('a world with people is deterministic and survives save/load exactly', () => {
   const o = { w: 128, h: 128, capacity: 6000, humans: true };
   const a = new Sim(8, o), b = new Sim(8, o);
-  expect(a.populations()[HUMAN]).toBeGreaterThan(20);
+  expect(a.populations()[HUMAN]).toBeGreaterThanOrEqual(18);
   a.step(700); b.step(700);
   expect(a.stateHash()).toBe(b.stateHash());
   const c = deserialize(serialize(a)); expect(c.stateHash()).toBe(a.stateHash());

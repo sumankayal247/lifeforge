@@ -11,6 +11,7 @@ test('same seed gives same state hash after 2000 ticks; different seeds differ',
 test('step works with zero creatures of any species', () => {
   const s = new Sim(1, small); [RABBIT, DEER, LION, FOX].forEach(sp => s.applyCommand({ type: 'cull', species: sp }));
   expect(s.creatures.count).toBe(0);
+  s.ctx.nextVisit = 1e9; // no lions due to walk in during this test
   s.step(300); const snap = s.snapshot(); expect(snap.count).toBe(0);
   expect(s.populations()).toEqual([0, 0, 0, 0, 0]);
 });
