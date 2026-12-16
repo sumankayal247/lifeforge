@@ -14,7 +14,7 @@ export const RUSH = [0, 0, 3.2, 2.2, 0];
 import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
-import { act, separate } from './behaviors';
+import { act, move, separate } from './behaviors';
 import { seasonPhase, TICKS_PER_YEAR as Y } from './plants';
 import { metabolize, stepGestation, juvenileFeed, diseaseStep, cellOf } from './lifecycle';
 import { FLAG_INFECTED, FLAG_DISPERSED } from './creatures';
@@ -284,6 +284,21 @@ export function decide(i: number, ctx: SimContext): Action {
   return best;
 }
 
+/** European rabbits lie up in the warren through most of the day and feed from dusk to dawn (Lockley 1961, Cowan 1987). */
+function offDutyRabbit(ctx: SimContext, i: number): boolean {
+  const c = ctx.c;
+  return c.species[i] === 0 && c.homeX[i] >= 0 && ctx.tick >= c.dispUntil[i] && !isActiveHour(0, ctx.tick % 24, c.id[i]);
+}
+/** A comfortable rabbit whose rest hours have come goes home and down the hole. True if that used up its turn. */
+function toWarren(ctx: SimContext, i: number): boolean {
+  const c = ctx.c;
+  const a = c.action[i], idle = a === Action.Rest, pottering = a === Action.Wander || a === Action.Graze || a === Action.Mate; // never cuts short a drink, a stare or a run
+  if (!(idle || pottering) || !offDutyRabbit(ctx, i) || c.energy[i] <= (idle ? 0.45 : 0.6) || c.water[i] <= 0.45) return false;
+  const d = Math.hypot(c.homeX[i] - c.x[i], c.homeY[i] - c.y[i]);
+  if (d < 1.6) { c.action[i] = Action.Underground; c.targetSlot[i] = -1; c.targetId[i] = 0; c.pause[i] = 0; c.vx[i] = 0; c.vy[i] = 0; return true; }
+  if (d < 30) { move(ctx, i, c.homeX[i], c.homeY[i], 0.6); return true; }
+  return false;
+}
 /** True if any predator occupies a coarse block within `range` of creature i (conservative; exact test follows). */
 function predatorBlockNear(ctx: SimContext, i: number, range: number): boolean {
   const c = ctx.c, W = ctx.predW, H = Math.ceil(ctx.world.h / 8);
@@ -310,7 +325,8 @@ export function stepCreature(ctx: SimContext, i: number): void {
     c.vx[i] = 0; c.vy[i] = 0; c.alarmDue[i] = 0;
     if (c.pause[i] < 255) c.pause[i]++;
     const danger = nearestOf(ctx, i, SPECIES[c.species[i]].flees, 5) >= 0;
-    if (c.pause[i] < 7 && c.energy[i] > 0.2 && c.water[i] > 0.2 && (danger || (c.pause[i] < 2 && c.species[i] === 0))) {
+    const daySleep = offDutyRabbit(ctx, i), comfy = c.energy[i] > 0.45 && c.water[i] > 0.45;
+    if ((daySleep && comfy) || (c.pause[i] < 7 && c.energy[i] > 0.2 && c.water[i] > 0.2 && (danger || (c.pause[i] < 2 && c.species[i] === 0 && (!daySleep || comfy))))) {
       metabolize(ctx, i); if (!c.alive[i]) return;
       if (c.getFlag(i, FLAG_INFECTED) && ((ctx.tick + c.id[i]) & 3) === 0) diseaseStep(ctx, i);
       stepGestation(ctx, i); return;
@@ -330,7 +346,7 @@ export function stepCreature(ctx: SimContext, i: number): void {
     c.tx[i] = c.alarmX[i]; c.ty[i] = c.alarmY[i]; c.nextDecide[i] = ctx.tick + 5; c.pause[i] = 0;
   } else if (need) decide(i, ctx);
   unstick(ctx, i);
-  act(ctx, i);
+  if (!toWarren(ctx, i)) act(ctx, i);
   if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   metabolize(ctx, i);
   if (!c.alive[i]) return;
