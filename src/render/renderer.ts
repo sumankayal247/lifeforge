@@ -4,6 +4,7 @@ import { SpriteAtlas, Anim, FRAMES, RATE, BOX, GROUND, MID } from './sprites';
 import { SPECIES, HUMAN } from '../sim/species';
 import { Snapshot, SNAP_STRIDE } from '../sim/protocol';
 import { Action } from '../sim/actions';
+import { Seating, campClearing } from './seating';
 import { TreeAtlas, TREE_CELLS, TREE_BOX, TREE_GROUND, canopyAlpha } from './trees';
 
 /** Draw layer, kept behind one small interface so a WebGL2 instanced renderer can replace it later. */
@@ -19,6 +20,7 @@ export class Renderer {
   private g: CanvasRenderingContext2D; private terrain: TerrainCache | null = null; private atlas: SpriteAtlas;
   private worldW = 256; private worldH = 256; private prev = new Map<number, number>(); private prevData: Float32Array = new Float32Array(0); private prevCount = 0;
   private lastSeasonBin = -1; private looks = new Map<number, Look>(); private frameNo = 0; private lastDraw = 0;
+  private seating = new Seating();
   private trees = new TreeAtlas(); private flora: Float32Array = new Float32Array(0);
   setFlora(f: Float32Array): void { this.flora = f; }
   /** forget all motion history (new world or loaded save) */
@@ -44,7 +46,7 @@ export class Renderer {
   }
   private cur: Float32Array | null = null; private curCount = 0;
   /** nearest drawn creature id to a world point (for clicking) */
-  pickLocal(x: number, y: number, r: number): number { const d = this.cur; if (!d) return 0; let best = 0, bd = r * r; for (let k = 0; k < this.curCount; k++) { const o = k * SNAP_STRIDE, dd = (d[o + 1] - x) ** 2 + (d[o + 2] - y) ** 2; if (dd < bd) { bd = dd; best = d[o]; } } return best; }
+  pickLocal(x: number, y: number, r: number): number { const d = this.cur; if (!d) return 0; let best = 0, bd = r * r; for (let k = 0; k < this.curCount; k++) { const o = k * SNAP_STRIDE, seat = this.seating.at.get(d[o]), dd = ((seat?.x ?? d[o + 1]) - x) ** 2 + ((seat?.y ?? d[o + 2]) - y) ** 2; if (dd < bd) { bd = dd; best = d[o]; } } return best; }
   idsOf(species: number): number[] { const d = this.cur, out: number[] = []; if (d) for (let k = 0; k < this.curCount; k++) if (d[k * SNAP_STRIDE + 4] === species) out.push(d[k * SNAP_STRIDE]); return out; }
   position(id: number): { x: number; y: number } | null { const d = this.cur; if (!d) return null; for (let k = 0; k < this.curCount; k++) if (d[k * SNAP_STRIDE] === id) return { x: d[k * SNAP_STRIDE + 1], y: d[k * SNAP_STRIDE + 2] }; return null; }
   draw(snap: Snapshot, cam: Camera, alpha: number): void {
@@ -67,6 +69,7 @@ export class Renderer {
     const nowMs = performance.now(), dt = Math.min(100, nowMs - this.lastDraw || 16); this.lastDraw = nowMs; this.frameNo++;
     const follow = 1 - Math.exp(-dt / 140);
     let ring: { x: number; y: number; r: number } | null = null;
+    this.seating.update(data, n, snap.camps ?? []);
     for (let k = 0; k < n; k++) {
       const o = k * SNAP_STRIDE; const id = data[o]; let x = data[o + 1], y = data[o + 2], moving = false;
       const pk = this.prev.get(id);
@@ -82,6 +85,8 @@ export class Renderer {
         continue;
       }
       const juvenile = data[o + 7] < def.adultAge / def.maxAge;
+      const seat = sp === HUMAN && SPRITE_CELLS[sp] * cam.zoom >= MIN_SPRITE_PX ? this.seating.at.get(id) : undefined;
+      if (seat) { x = seat.x; y = seat.y; }
       const s = cam.worldToScreen(x, y);
       if (SPRITE_CELLS[sp] * cam.zoom >= MIN_SPRITE_PX && (sp === HUMAN || near.length < this.maxSprites)) {
         let L = this.looks.get(id);
@@ -91,6 +96,10 @@ export class Renderer {
         const step = Math.hypot(mx, my), speed = (step / dt) * 1000; // cells per second on screen
         if (Math.abs(mx) > step * 0.3 && speed > 0.01) L.face = mx < 0 ? -1 : 1; // only turn round for real sideways travel
         L.phase += Math.min(step / STRIDE_CELLS[sp], (dt / 1000) * 3.5);
+        if (seat) { // walk to the seat, then sit facing the fire
+          moving = Math.hypot(x - L.x, y - L.y) > 0.25;
+          if (!moving && Math.abs(seat.fireX - x) > 0.3) L.face = seat.fireX < x ? -1 : 1;
+        }
         L.seen = this.frameNo;
         const p = cam.worldToScreen(L.x, L.y);
         near.push({ o, x: p.x, y: p.y, look: L, moving: moving && speed > 0.012, speed });
@@ -131,7 +140,7 @@ export class Renderer {
         const img = this.trees.get(kind, fl[q + 2] > 3, snap.season, fl[q + 4] > 0.15, (fl[q] * 7 + fl[q + 1] * 13) % 3);
         const sway = Math.sin(t * 1.3 + fl[q] * 0.7 + fl[q + 1]) * 0.018;
         g.setTransform(1, 0, sway, 1, p.x, p.y);
-        g.globalAlpha = canopyAlpha(kind, cam.zoom);
+        g.globalAlpha = canopyAlpha(kind, cam.zoom) * campClearing(snap.camps, fl[q] + 0.5, fl[q + 1] + 0.7);
         g.drawImage(img, -(TREE_BOX / 2) * k, -TREE_GROUND * k, size, size);
       }
       g.globalAlpha = 1; g.setTransform(1, 0, 0, 1, 0, 0);
