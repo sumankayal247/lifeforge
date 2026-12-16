@@ -45,7 +45,7 @@ test('a fox cannot catch or even target a rabbit that is underground', () => {
   expect(ctx.c.targetId[f]).not.toBe(ctx.c.id[r]);
 });
 test('it stays down while the fox is there and comes back up once it has gone', () => {
-  const ctx = arena(); calm(ctx); const r = put(ctx, RABBIT, 100, 100), f = put(ctx, FOX, 102, 100);
+  const ctx = arena(18); calm(ctx); const r = put(ctx, RABBIT, 100, 100), f = put(ctx, FOX, 102, 100);
   ctx.c.action[r] = Action.Underground; ctx.c.pause[r] = 0;
   for (let t = 0; t < 3; t++) { ctx.tick++; ctx.hash.rebuild(ctx.c); stepCreature(ctx, r); expect(ctx.c.action[r]).toBe(Action.Underground); }
   ctx.c.kill(f, 5); ctx.hash.rebuild(ctx.c);
@@ -113,3 +113,43 @@ test('a world with all of this in it still saves and resumes exactly', () => {
   const b = deserialize(serialize(a)); expect(b.stateHash()).toBe(a.stateHash());
   a.step(400); b.step(400); expect(b.stateHash()).toBe(a.stateHash());
 }, 120000);
+// ---- rabbits spend the day in the warren
+function offDuty(hour: number, home: number) {
+  const ctx = arena(hour); calm(ctx); const r = put(ctx, RABBIT, 100, 100);
+  ctx.c.id[r] = 3 * Math.floor(ctx.c.id[r] / 3) + 1; // no early or late riser offset
+  ctx.c.homeX[r] = home; ctx.c.homeY[r] = home < 0 ? -1 : 100;
+  ctx.c.action[r] = Action.Rest; ctx.c.nextDecide[r] = 1e9; ctx.c.health[r] = 1; return { ctx, r };
+}
+const run = (ctx: SimContext, r: number, n: number) => { for (let t = 0; t < n; t++) { ctx.hash.rebuild(ctx.c); stepCreature(ctx, r); } };
+test('a rabbit resting by its hole at midday goes down it', () => {
+  const { ctx, r } = offDuty(12, 100.5); run(ctx, r, 2);
+  expect(ctx.c.action[r]).toBe(Action.Underground);
+});
+test('a rabbit resting a short way off at midday hops home first', () => {
+  const { ctx, r } = offDuty(12, 109); run(ctx, r, 1);
+  expect(ctx.c.x[r]).toBeGreaterThan(100);
+});
+test('it stays down all afternoon when fed and watered, with nothing threatening it', () => {
+  const { ctx, r } = offDuty(12, 100.5); ctx.c.action[r] = Action.Underground; run(ctx, r, 20);
+  expect(ctx.c.action[r]).toBe(Action.Underground);
+});
+test('it comes up at dusk', () => {
+  const { ctx, r } = offDuty(19, 100.5); ctx.c.action[r] = Action.Underground; ctx.c.pause[r] = 8; run(ctx, r, 1);
+  expect(ctx.c.action[r]).not.toBe(Action.Underground);
+});
+test('hunger brings it up in daylight', () => {
+  const { ctx, r } = offDuty(12, 100.5); ctx.c.action[r] = Action.Underground; ctx.c.energy[r] = 0.3; run(ctx, r, 1);
+  expect(ctx.c.action[r]).not.toBe(Action.Underground);
+});
+test('a rabbit with no warren rests in the open', () => {
+  const { ctx, r } = offDuty(12, -1); run(ctx, r, 2);
+  expect(ctx.c.action[r]).toBe(Action.Rest);
+});
+test('a well-fed rabbit does not spend midday trailing after the others', () => {
+  const { ctx, r } = offDuty(12, 100.5); ctx.c.action[r] = Action.Wander; ctx.c.tx[r] = 130; ctx.c.ty[r] = 100; ctx.c.energy[r] = 0.8; run(ctx, r, 1);
+  expect(ctx.c.action[r]).toBe(Action.Underground);
+});
+test('a rabbit at midday still goes to drink', () => {
+  const { ctx, r } = offDuty(12, 100.5); ctx.c.action[r] = Action.Drink; ctx.c.tx[r] = 130; ctx.c.ty[r] = 100; ctx.c.water[r] = 0.6; run(ctx, r, 1);
+  expect(ctx.c.action[r]).not.toBe(Action.Underground);
+});
