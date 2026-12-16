@@ -406,7 +406,9 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     if (mate === -1) mate = findNear(ctx, i, 45, j => c.species[j] === HUMAN && c.sex[j] !== c.sex[i] && c.age[j] >= 16 * Y && (c.sex[i] === 0 || mayConceive(ctx, j)) && partnerOf(ctx, j) < 0 && Math.abs(c.age[j] - c.age[i]) < 15 * Y && !areKin(ctx, i, j));
     if (mate >= 0 && c.gest[mate] === 0 && ctx.rng.next() < 0.12) return go(Action.Mate, Reason.Court, c.x[mate], c.y[mate], mate, 20);
   }
-  const clock = (ctx.tick % 24) / 24, night = clock < 0.2 || clock > 0.88;
+  const hour = ctx.tick % 24, clock = hour / 24, night = hour >= 21 || hour < 5;
+  // night is for sleeping: get back to camp and stay there unless hunger or thirst is serious
+  if (night && thirst < 0.6 && hunger < 0.65) return toCamp > 9 && camp >= 0 ? go(Action.Haul, Reason.Night, cx, cy) : go(Action.Rest, Reason.Night, cx, cy, -1, 6);
   // talk: a little during the day, a lot in the evening by the fire (Wiessner 2014)
   if (years >= 7 && c.energy[i] > 0.45 && toCamp < 12) {
     const evening = clock > 0.78 && clock < 0.97, keen = 0.3 + h.traits[i * 5 + Trait.Sociability] / 255;
@@ -415,13 +417,12 @@ export function decideHuman(ctx: SimContext, i: number): Action {
       if (friend >= 0) return go(Action.Talk, Reason.Talk, c.x[friend], c.y[friend], friend, 5);
     }
   }
-  if (night && c.energy[i] > 0.3) return toCamp > 5 && camp >= 0 ? go(Action.Haul, Reason.Night, cx, cy) : go(Action.Rest, Reason.Night, cx, cy);
 
   const people = camp >= 0 ? Math.max(1, ctx.camps.residents[camp]) : 1;
   const perHead = camp >= 0 ? ctx.camps.store[camp] / people : 0;
-  if (perHead < 6 && years >= 14 && h.carry[i] < CARRY_MAX * 0.5) {
+  if (perHead < 2.5 && hour >= 6 && hour < 18 && years >= 14 && h.carry[i] < CARRY_MAX * 0.5) {
     // a kill within a day's walk gets butchered and carried home before anything else
-    const b = nearestBody(ctx, c.x[i], c.y[i], 45, k => (ctx.bodies.species[k] === DEER || ctx.bodies.species[k] === RABBIT) && ctx.bodies.meat[k] > 0.1 && ctx.bodies.age[k] < 120 && canWalkTo(ctx, i, ctx.bodies.x[k], ctx.bodies.y[k]));
+    const b = nearestBody(ctx, c.x[i], c.y[i], 45, k => ctx.bodies.species[k] === DEER && ctx.bodies.meat[k] > 0.3 && ctx.bodies.age[k] < 120 && canWalkTo(ctx, i, ctx.bodies.x[k], ctx.bodies.y[k]));
     if (b >= 0) { c.bodySlot[i] = b; c.bodyId[i] = ctx.bodies.id[b]; return go(Action.Butcher, Reason.Butcher, ctx.bodies.x[b], ctx.bodies.y[b], -1, 10); }
   }
   if (perHead < 4 || hunger > 0.4) {
