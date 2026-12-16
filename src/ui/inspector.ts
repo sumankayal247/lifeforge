@@ -15,7 +15,7 @@ export function renderInspector(el: HTMLElement, i: CreatureInfo | null): void {
     <div style="font-style:italic;margin:3px 0">${p.why}</div>
     <div>energy ${bar(i.energy, '#e0b04a')} water ${bar(i.water, '#4aa3e0')} health ${bar(i.health, '#6ac26a')}</div>
     <div style="opacity:.85;margin-top:3px">${p.partner ? 'partner: ' + p.partner : 'no partner'} · ${p.children} living ${p.children === 1 ? 'child' : 'children'}</div>
-    <div style="opacity:.85">${p.camp ? `camp of ${p.camp.people}, ${p.camp.food.toFixed(0)} food stored` : 'no camp'}</div>
+    <div style="opacity:.85">${p.camp ? `camp of ${p.camp.people}, ${p.camp.food.toFixed(0)} food stored, ${p.camp.wood < 0.5 ? 'no firewood' : Math.round(p.camp.wood) + ' days of firewood'}` : 'no camp'}</div>
     <details open style="margin-top:3px"><summary>temperament</summary>${p.traits.map((v, k) => `<div style="font-size:11px">${TRAIT_NAMES[k]} ${bar(v, '#f06292')}</div>`).join('')}</details>`;
     return;
   }

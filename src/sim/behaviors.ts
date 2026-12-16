@@ -1,3 +1,4 @@
+import { fireNear } from './wood';
 import { SimContext } from './context';
 import { SPECIES } from './species';
 import { Action } from './actions';
@@ -94,6 +95,7 @@ export function attackChance(ctx: SimContext, i: number, prey: number): number {
   let p = 0.45 * (speedMult(c, i) / speedMult(c, prey)) * (0.85 + 0.5 * trait(c, i, Gene.Patience)) * (1 - 0.4 * cover) / (1 + 0.07 * Math.min(herd, 5));
   if (c.species[i] === 2) p *= 1 + 0.4 * packmates(ctx, i, prey); // two or three lions succeed far more often than one
   if (c.age[prey] < ps.adultAge) p *= 2.2 - 1.2 * (c.age[prey] / ps.adultAge); if (c.getFlag(prey, FLAG_HURT)) p *= 1.3;
+  if (c.species[i] === 2 && c.species[prey] === 4 && fireNear(ctx, c.x[prey], c.y[prey])) p *= 0.6; // big cats are wary of fire
   return Math.max(0.03, Math.min(0.85, p));
 }
 function attack(ctx: SimContext, i: number, prey: number): void {

@@ -21,6 +21,7 @@ import { nearestBody, bodyOf } from './bodies';
 import { vision } from './environment';
 import { pick } from './flora';
 import { unstick } from './pathing';
+import { findWood, chop, huntBonus, gatherBonus, coldWithoutFire, WOOD_LOAD } from './wood';
 
 const G2 = GENE_COUNT * 2;
 export const CARRY_MAX = 0.6;
@@ -36,14 +37,14 @@ export const TRAIT_NAMES = ['curiosity', 'caution', 'generosity', 'industry', 's
 
 export enum Reason {
   Idle, Flee, Thirsty, EatPack, EatStore, GoEat, Mother, HaulFull, Court, Night, Hunt, Gather, Build, Explore, Starving,
-  Talk, Defend, Rescue, Butcher, Mourn, Carried, Learn, Helpless, Party, Pair, Midday, Evening, Arriving,
+  Talk, Defend, Rescue, Butcher, Mourn, Carried, Learn, Helpless, Party, Pair, Midday, Evening, Arriving, Firewood, Poles, HaulWood,
 }
 export const REASONS = [
   'taking it easy', 'running from a lion', 'thirsty, going to water', 'hungry, eating what they carry', 'hungry, eating from the camp store',
   'hungry, walking home to eat', 'too young to be alone, staying by their mother', 'pack is full, carrying food home', 'looking for their partner',
   'settling down for the night', 'the camp needs meat, stalking prey', 'the camp needs food, gathering', 'working on the shelters',
   'curious, looking around', 'hungry and the store is empty, searching for food',
-  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family', 'cutting up a kill to carry home', 'someone they love has died', 'being carried', 'out with the grown-ups, learning to gather', 'a baby with nobody to nurse them', 'out gathering with the other women', 'hunting as a pair', 'resting through the heat of the day', 'heading home before dark', 'from another band, coming to join this camp',
+  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family', 'cutting up a kill to carry home', 'someone they love has died', 'being carried', 'out with the grown-ups, learning to gather', 'a baby with nobody to nurse them', 'out gathering with the other women', 'hunting as a pair', 'resting through the heat of the day', 'heading home before dark', 'from another band, coming to join this camp', 'the fire needs feeding, collecting wood', 'cutting poles for shelters and spears', 'carrying wood home',
 ];
 
 export class Humans {
@@ -52,6 +53,7 @@ export class Humans {
   /** father's own parents, held during a pregnancy */ sireKin: Uint32Array;
   campSlot: Int32Array; campId: Uint32Array;
   carry: Float32Array; skill: Float32Array;
+  wood: Float32Array; poles: Float32Array;
   nurseSlot: Int32Array; nurseId: Uint32Array; nurseUntil: Uint32Array;
   traits: Uint8Array; reason: Uint8Array;
   /** body of someone being mourned (slot + body id) and until when */
@@ -63,7 +65,7 @@ export class Humans {
     this.owner = new Uint32Array(n); this.partnerSlot = new Int32Array(n); this.partnerId = new Uint32Array(n);
     this.kin = new Uint32Array(n * 6); this.sireKin = new Uint32Array(n * 2);
     this.campSlot = new Int32Array(n); this.campId = new Uint32Array(n);
-    this.carry = new Float32Array(n); this.skill = new Float32Array(n);
+    this.carry = new Float32Array(n); this.skill = new Float32Array(n); this.wood = new Float32Array(n); this.poles = new Float32Array(n);
     this.nurseSlot = new Int32Array(n); this.nurseId = new Uint32Array(n); this.nurseUntil = new Uint32Array(n);
     this.traits = new Uint8Array(n * 5); this.reason = new Uint8Array(n);
     this.griefSlot = new Int32Array(n).fill(-1); this.griefId = new Uint32Array(n); this.griefUntil = new Uint32Array(n);
@@ -72,6 +74,8 @@ export class Humans {
 }
 export const HUMAN_FIELDS = ['owner', 'partnerSlot', 'partnerId', 'kin', 'sireKin', 'campSlot', 'campId', 'carry', 'skill', 'nurseSlot', 'nurseId', 'nurseUntil', 'traits', 'reason', 'griefSlot', 'griefId', 'griefUntil', 'carerSlot', 'carerId', 'joinUntil'] as const;
 
+export const HUMAN_FIELDS_V15 = ['wood', 'poles'] as const;
+
 export const MAX_CAMPS = 160;
 export class Camps {
   id = new Uint32Array(MAX_CAMPS);
@@ -79,12 +83,15 @@ export class Camps {
   store = new Float32Array(MAX_CAMPS); hut = new Float32Array(MAX_CAMPS);
   residents = new Uint32Array(MAX_CAMPS); settledAt = new Uint32Array(MAX_CAMPS);
   garden = new Uint8Array(MAX_CAMPS);
+  /** days of firewood on the pile, poles stacked, and how well supplied with spears and digging sticks (0-1) */
+  wood = new Float32Array(MAX_CAMPS); poles = new Float32Array(MAX_CAMPS); tools = new Float32Array(MAX_CAMPS);
   /** earliest tick another outsider may come to this camp */ joinAt = new Uint32Array(MAX_CAMPS);
   /** the waterhole everyone at the camp knows (-1 if there is none) */
   wx = new Float32Array(MAX_CAMPS).fill(-1); wy = new Float32Array(MAX_CAMPS).fill(-1);
   /** [0] = next camp id */ meta = new Uint32Array([1]);
 }
 export const CAMP_FIELDS = ['id', 'x', 'y', 'store', 'hut', 'residents', 'settledAt', 'garden', 'wx', 'wy', 'joinAt', 'meta'] as const;
+export const CAMP_FIELDS_V15 = ['wood', 'poles', 'tools'] as const;
 
 /** Edible wild food (tubers, nuts, berries): patchy, and separate from the grass that deer and rabbits eat. */
 export function initForage(world: World, seed: number): void {
@@ -112,7 +119,7 @@ export function foundCamp(ctx: SimContext, x: number, y: number): number {
   const k = ctx.camps, w = ctx.world;
   for (let s = 0; s < MAX_CAMPS; s++) if (k.id[s] === 0) {
     k.id[s] = k.meta[0]++; k.x[s] = w.clampX(x); k.y[s] = w.clampY(y);
-    k.store[s] = 0; k.hut[s] = 0; k.residents[s] = 0; k.settledAt[s] = ctx.tick; k.garden[s] = 0; k.joinAt[s] = 0;
+    k.store[s] = 0; k.hut[s] = 0; k.residents[s] = 0; k.settledAt[s] = ctx.tick; k.garden[s] = 0; k.joinAt[s] = 0; k.wood[s] = 0; k.poles[s] = 0; k.tools[s] = 0;
     findWaterhole(ctx, s);
     return s;
   }
@@ -135,7 +142,7 @@ export function spawnHuman(ctx: SimContext, x: number, y: number, age: number, s
   const i = spawnCreature(ctx, HUMAN, x, y, false);
   if (i < 0) return -1;
   const c = ctx.c, h = ctx.humans;
-  c.age[i] = age; c.sex[i] = sex;
+  c.age[i] = age; c.sex[i] = sex; h.wood[i] = 0; h.poles[i] = 0;
   h.owner[i] = c.id[i]; h.partnerSlot[i] = -1; h.partnerId[i] = 0;
   h.kin.fill(0, i * 6, i * 6 + 6); h.sireKin.fill(0, i * 2, i * 2 + 2);
   h.campSlot[i] = camp; h.campId[i] = camp >= 0 ? ctx.camps.id[camp] : 0;
@@ -409,6 +416,7 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     if (teacher >= 0) return go(Action.Gather, Reason.Learn, c.tx[teacher] + (c.id[i] % 3) - 1, c.ty[teacher]);
   }
   if (h.carry[i] >= CARRY_MAX * 0.9 && camp >= 0) return go(Action.Haul, Reason.HaulFull, cx, cy);
+  if ((h.wood[i] >= WOOD_LOAD * 0.8 || h.poles[i] >= 1) && camp >= 0) return go(Action.Haul, Reason.HaulWood, cx, cy);
   if (years >= 16 && c.gest[i] === 0 && c.energy[i] > 0.6 && (c.sex[i] === 1 || (years <= 45 && !(h.nurseId[i] && ctx.tick < h.nurseUntil[i] && c.resolve(h.nurseSlot[i], h.nurseId[i]) >= 0)))) {
     let mate = partnerOf(ctx, i);
     if (mate >= 0 && c.sex[i] === 1 && !mayConceive(ctx, mate)) mate = -2;
@@ -434,6 +442,15 @@ export function decideHuman(ctx: SimContext, i: number): Action {
   const perHead = camp >= 0 ? ctx.camps.store[camp] / people : 0;
   if (hour >= 11 && hour < 15 && perHead >= 2.5 && hunger < 0.5 && camp >= 0 && years >= 15) {
     return toCamp > 9 ? go(Action.Haul, Reason.Midday, cx, cy) : go(Action.Rest, Reason.Midday, cx, cy, -1, 4);
+  }
+  if (camp >= 0 && hour >= 6 && hour < 17 && years >= 10 && hunger < 0.55 && perHead >= 1) {
+    // fuel before anything that can wait; poles once the fire is safe
+    const fuel = ctx.camps.wood[camp], poles = ctx.camps.poles[camp];
+    const want = fuel < 3 ? Reason.Firewood : perHead < 2.5 ? -1 : fuel < 12 ? Reason.Firewood : poles < 4 && years >= 15 ? Reason.Poles : -1;
+    if (want >= 0) {
+      const cell = findWood(ctx.flora, ctx.world, c.x[i], c.y[i], want === Reason.Poles);
+      if (cell >= 0) return go(Action.Chop, want as Reason, (cell % ctx.world.w) + 0.5, ((cell / ctx.world.w) | 0) + 0.5, -1, 10);
+    }
   }
   if (perHead < 2.5 && hour >= 6 && hour < 18 && years >= 14 && h.carry[i] < CARRY_MAX * 0.5) {
     // a kill within a day's walk gets butchered and carried home before anything else
@@ -469,7 +486,7 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     const a = ctx.rng.next() * Math.PI * 2;
     return go(Action.Wander, Reason.Starving, c.x[i] + Math.cos(a) * 25, c.y[i] + Math.sin(a) * 25, -1, 16);
   }
-  if (camp >= 0 && ctx.camps.hut[camp] < 3 && years >= 14 && industry > 0.45 && ctx.rng.next() < 0.5) return toCamp < 4 ? go(Action.Build, Reason.Build, cx, cy, -1, 14) : go(Action.Haul, Reason.Build, cx, cy);
+  if (camp >= 0 && ctx.camps.hut[camp] < 3 && ctx.camps.poles[camp] > 0.2 && years >= 14 && industry > 0.45 && ctx.rng.next() < 0.5) return toCamp < 4 ? go(Action.Build, Reason.Build, cx, cy, -1, 14) : go(Action.Haul, Reason.Build, cx, cy);
   if (ctx.rng.next() < curiosity * 0.6) {
     const a = ctx.rng.next() * Math.PI * 2, r = 6 + curiosity * 22;
     return go(Action.Wander, Reason.Explore, cx + Math.cos(a) * r, cy + Math.sin(a) * r, -1, 18);
@@ -561,9 +578,9 @@ export function actHuman(ctx: SimContext, i: number): void {
       if (d > 0.9) { travel(ctx, i, c.tx[i], c.ty[i], 0.7); break; }
       c.vx[i] = c.vy[i] = 0;
       const cell = cellOf(ctx, i);
-      const berries = pick(ctx, cell, Math.min(0.06 * ability(ctx, i), CARRY_MAX - h.carry[i]));
+      const berries = pick(ctx, cell, Math.min(0.06 * ability(ctx, i), CARRY_MAX - h.carry[i])), tool = gatherBonus(ctx, i);
       h.carry[i] += berries;
-      const got = Math.min(w.forage[cell], 0.035 * ability(ctx, i), CARRY_MAX - h.carry[i]);
+      const got = Math.min(w.forage[cell], 0.035 * ability(ctx, i) * tool, CARRY_MAX - h.carry[i]);
       // working next to someone who knows what they are doing is how foraging is learned
       const taught = c.age[i] < 15 * Y && findNear(ctx, i, 4, j => c.species[j] === HUMAN && c.action[j] === Action.Gather && h.skill[j] > h.skill[i] + 0.2) >= 0;
       if (got > 0) { w.forage[cell] -= got; h.carry[i] += got; h.skill[i] = Math.min(1, h.skill[i] + (taught ? 0.0009 : 0.00015)); }
@@ -577,7 +594,7 @@ export function actHuman(ctx: SimContext, i: number): void {
       c.vx[i] = c.vy[i] = 0;
       if ((ctx.tick + c.id[i]) % 5 === 0) { // a throw or a shot; most miss (Hadza hunters come home empty most days)
         ctx.stats.attacks++;
-        const p = (c.species[slot] === DEER ? 0.035 : 0.07) * (0.5 + h.skill[i]) * ability(ctx, i);
+        const p = (c.species[slot] === DEER ? 0.035 : 0.07) * (0.5 + h.skill[i]) * ability(ctx, i) * huntBonus(ctx, i);
         if (ctx.rng.next() < p) { ctx.stats.kills++; kill(ctx, i, slot); c.nextDecide[i] = ctx.tick; }
         else c.nextDecide[slot] = ctx.tick;
       }
@@ -590,13 +607,23 @@ export function actHuman(ctx: SimContext, i: number): void {
         const keep = c.energy[i] < 0.5 ? Math.min(h.carry[i], 0.5 - c.energy[i]) : 0;
         c.energy[i] += keep; ctx.camps.store[camp] += h.carry[i] - keep; h.carry[i] = 0;
       }
+      if (camp >= 0) { ctx.camps.wood[camp] += h.wood[i]; ctx.camps.poles[camp] += h.poles[i]; h.wood[i] = 0; h.poles[i] = 0; }
       c.nextDecide[i] = ctx.tick;
       break;
     }
-    case Action.Build:
+    case Action.Chop: {
+      if (d > 0.9) { travel(ctx, i, c.tx[i], c.ty[i], 0.8); break; }
       c.vx[i] = c.vy[i] = 0;
-      if (camp >= 0) ctx.camps.hut[camp] = Math.min(3, ctx.camps.hut[camp] + 0.0012 * ability(ctx, i));
+      if (!chop(ctx, i, w.idx(Math.floor(c.tx[i]), Math.floor(c.ty[i])), h.reason[i] === Reason.Poles)) c.nextDecide[i] = ctx.tick;
       break;
+    }
+    case Action.Build: {
+      c.vx[i] = c.vy[i] = 0;
+      if (camp < 0 || ctx.camps.poles[camp] <= 0) { c.nextDecide[i] = ctx.tick; break; }
+      const work = 0.0012 * ability(ctx, i);
+      ctx.camps.hut[camp] = Math.min(3, ctx.camps.hut[camp] + work); ctx.camps.poles[camp] = Math.max(0, ctx.camps.poles[camp] - work * 4);
+      break;
+    }
     case Action.Mate: {
       if (slot < 0) { c.nextDecide[i] = ctx.tick; break; }
       const dist = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]);
@@ -672,6 +699,7 @@ export function stepHuman(ctx: SimContext, i: number): void {
   } else if (ctx.tick >= c.nextDecide[i]) decideHuman(ctx, i);
   unstick(ctx, i);
   actHuman(ctx, i);
+  coldWithoutFire(ctx, i);
   if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   metabolize(ctx, i);
   if (!c.alive[i]) return;
@@ -755,12 +783,13 @@ export function campTick(ctx: SimContext): void {
       if (ns < 0) continue;
       for (const i of leaving) { h.campSlot[i] = ns; h.campId[i] = k.id[ns]; }
       k.residents[ns] = leaving.length; k.residents[s] -= leaving.length;
-      k.store[ns] = k.store[s] / 2; k.store[s] /= 2; k.settledAt[s] = ctx.tick;
+      k.store[ns] = k.store[s] / 2; k.store[s] /= 2;
+      k.wood[ns] = k.wood[s] / 2; k.wood[s] /= 2; k.poles[ns] = k.poles[s] / 2; k.poles[s] /= 2; k.tools[ns] = k.tools[s]; k.settledAt[s] = ctx.tick;
       ctx.events.push(ctx.tick, EventKind.CampFounded, HUMAN, k.id[ns], leaving.length, bx, by, 9);
     } else if (best > here * 1.6 + 5) {
       // leave the old shelters standing as a ruin, and move
       const ox = k.x[s], oy = k.y[s], oh = k.hut[s];
-      k.x[s] = bx; k.y[s] = by; k.hut[s] = 0; k.garden[s] = 0; k.settledAt[s] = ctx.tick; findWaterhole(ctx, s);
+      k.x[s] = bx; k.y[s] = by; k.hut[s] = 0; k.wood[s] = Math.min(k.wood[s], 3); // only an armful or two comes with them k.garden[s] = 0; k.settledAt[s] = ctx.tick; findWaterhole(ctx, s);
       let free = 0; for (let q = 0; q < MAX_CAMPS; q++) if (!k.id[q]) free++;
       if (oh > 0.3 && free > 20) { const ruin = foundCamp(ctx, ox, oy); if (ruin >= 0) k.hut[ruin] = oh; }
       for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN && campOf(ctx, i) === s) c.nextDecide[i] = ctx.tick;

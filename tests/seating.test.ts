@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Seating, campClearing } from '../src/render/seating';
 import { SNAP_STRIDE } from '../src/sim/protocol';
 import { Action } from '../src/sim/actions';
-const camp = [100, 100, 1, 20, 0];
+const camp = [100, 100, 1, 20, 0, 5];
 const snap = (rows: [number, number, number, number, number?][]) => {
   const d = new Float32Array(rows.length * SNAP_STRIDE);
   rows.forEach(([id, x, y, act, sp], n) => d.set([id, x, y, 0, sp ?? 4, act], n * SNAP_STRIDE));
@@ -30,7 +30,7 @@ describe('seats round the campfire', () => {
   it('leaves alone people who are busy, far off, at a dead camp, or not people', () => {
     expect(seated([[1, 100, 100, Action.Flee]]).at.size).toBe(0);
     expect(seated([[1, 140, 100, Action.Rest]]).at.size).toBe(0);
-    expect(seated([[1, 100, 100, Action.Rest]], new Seating(), [100, 100, 1, 0, 0]).at.size).toBe(0);
+    expect(seated([[1, 100, 100, Action.Rest]], new Seating(), [100, 100, 1, 0, 0, 0]).at.size).toBe(0);
     expect(seated([[1, 100, 100, Action.Rest, 0]]).at.size).toBe(0);
   });
   it('lets someone walk in before sitting them down', () => {
@@ -46,6 +46,6 @@ describe('trees at camp', () => {
   it('are see-through over a lived-in camp and solid elsewhere', () => {
     expect(campClearing(camp, 101, 105)).toBeLessThan(0.3);
     expect(campClearing(camp, 130, 100)).toBe(1);
-    expect(campClearing([100, 100, 1, 0, 0], 101, 105)).toBe(1);
+    expect(campClearing([100, 100, 1, 0, 0, 0], 101, 105)).toBe(1);
   });
 });
