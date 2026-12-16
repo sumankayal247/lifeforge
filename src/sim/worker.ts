@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { Sim } from './sim';
+import { EventKind } from './events';
 import { FromMain, ToMain, SNAP_STRIDE } from './protocol';
 import { serialize, deserialize, SaveError } from '../persist/save';
 
@@ -21,7 +22,7 @@ function sendSnap() {
   post({ type: 'snap', snap }, [snap.data.buffer]);
 }
 function sendEvents() {
-  if (!sim) return; const ev = sim.events.toArray(); post({ type: 'events', events: ev.slice(-60), history: sim.history.samples.slice(-400) });
+  if (!sim) return; const ev = sim.events.toArray(); post({ type: 'events', events: [...ev.filter(e => e.kind >= EventKind.HumanBirth).slice(-30), ...ev.filter(e => e.kind < EventKind.HumanBirth).slice(-60)], history: sim.history.samples.slice(-400) });
 }
 function handle(m: FromMain) {
   try {
@@ -31,7 +32,7 @@ function handle(m: FromMain) {
       case 'pause': paused = m.value; break;
       case 'step': if (sim) { sim.step(1); sendSnap(); } break;
       case 'recycle': pool.push(m.buffer); break;
-      case 'spawn': case 'cull': sim?.applyCommand(m); break;
+      case 'spawn': case 'cull': case 'band': sim?.applyCommand(m); break;
       case 'pick': if (sim) { const id = sim.pick(m.x, m.y, m.r); post({ type: 'picked', info: id > 0 ? sim.inspect(id) : null }); } break;
       case 'inspect': if (sim) post({ type: 'picked', info: sim.inspect(m.id) }); break;
       case 'save': if (sim) { const data = serialize(sim); post({ type: 'saved', data }, [data]); } break;

@@ -12,7 +12,7 @@ test('step works with zero creatures of any species', () => {
   const s = new Sim(1, small); [RABBIT, DEER, LION, FOX].forEach(sp => s.applyCommand({ type: 'cull', species: sp }));
   expect(s.creatures.count).toBe(0);
   s.step(300); const snap = s.snapshot(); expect(snap.count).toBe(0);
-  expect(s.populations()).toEqual([0, 0, 0, 0]);
+  expect(s.populations()).toEqual([0, 0, 0, 0, 0]);
 });
 test('snapshot carries id, position, heading, species, action, flags, age', () => {
   const s = new Sim(2, small); s.step(50); const sn = s.snapshot();

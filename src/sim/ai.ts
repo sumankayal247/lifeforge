@@ -1,5 +1,6 @@
 import { SimContext } from './context';
-import { SPECIES, inBreedingWindow } from './species';
+import { SPECIES, HUMAN, inBreedingWindow } from './species';
+import { groupDefended } from './humans';
 import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
@@ -26,8 +27,9 @@ function nearestOf(ctx: SimContext, i: number, kinds: number[], range: number, p
     const j = ctx.scratch[k]; if (j === i || !c.alive[j] || kinds.indexOf(c.species[j]) < 0) continue;
     const dx = c.x[j] - c.x[i], dy = c.y[j] - c.y[i]; const d = Math.hypot(dx, dy);
     if (pred && d > detectionRange(ctx, i, j)) continue;
+    if (pred && c.species[j] === HUMAN && groupDefended(ctx, j)) continue; // lions avoid groups of people
     // juveniles and hurt prey are easier targets
-    const eff = d * (c.getFlag(j, 2) ? 0.8 : 1) * (c.age[j] < SPECIES[c.species[j]].adultAge ? 0.65 : 1); // predators prefer the young and the weak
+    const eff = d * (c.getFlag(j, 2) ? 0.8 : 1) * (c.age[j] < SPECIES[c.species[j]].adultAge ? 0.65 : 1) * (c.species[j] === HUMAN ? 1.6 : 1); // people are not a lion's first choice // predators prefer the young and the weak
     if (eff < bd) { bd = eff; best = j; }
   }
   return best;
@@ -47,7 +49,7 @@ function bestPatch(ctx: SimContext, i: number, sense: number): { x: number; y: n
   }
   return { x: bx, y: by, score: best };
 }
-function findWater(ctx: SimContext, i: number, sense: number): { x: number; y: number } | null {
+export function findWater(ctx: SimContext, i: number, sense: number): { x: number; y: number } | null {
   const c = ctx.c, w = ctx.world;
   for (let r = 1.5; r <= sense; r += 1.5) for (let k = 0; k < RING_ANGLES; k++) {
     const x = c.x[i] + COS[k] * r, y = c.y[i] + SIN[k] * r;
@@ -57,7 +59,7 @@ function findWater(ctx: SimContext, i: number, sense: number): { x: number; y: n
   return null;
 }
 /** Without sight or memory of water, follow the moisture gradient (humid air and soil) at long range. */
-function moistureScent(ctx: SimContext, i: number, sense: number): { x: number; y: number } {
+export function moistureScent(ctx: SimContext, i: number, sense: number): { x: number; y: number } {
   const c = ctx.c, w = ctx.world; let bx = c.x[i] + Math.cos(c.heading[i]) * 5, by = c.y[i] + Math.sin(c.heading[i]) * 5, best = -1;
   const rot = (c.id[i] % RING_ANGLES) * 0.31;
   for (let r = 5; r <= sense * 3; r += 5) for (let k = 0; k < RING_ANGLES; k++) {

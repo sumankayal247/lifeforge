@@ -28,3 +28,26 @@ test('visible rect is clamped to the world', () => {
   const cam = new Camera(800, 600); cam.x = 0; cam.y = 0; cam.zoom = 1;
   const v = cam.visible(256, 256); expect(v.x0).toBe(0); expect(v.y0).toBe(0); expect(v.x1).toBeLessThanOrEqual(256);
 });
+
+test('smooth zoom eases to the target and keeps the point under the cursor fixed', () => {
+  const cam = new Camera(800, 600); cam.zoom = 4; cam.x = 50; cam.y = 50;
+  const before = cam.screenToWorld(200, 150);
+  cam.zoomToward(200, 150, 3);
+  cam.update(16);
+  expect(cam.zoom).toBeGreaterThan(4); expect(cam.zoom).toBeLessThan(12);
+  let at = cam.screenToWorld(200, 150);
+  expect(at.x).toBeCloseTo(before.x, 4); expect(at.y).toBeCloseTo(before.y, 4);
+  for (let i = 0; i < 120; i++) cam.update(16);
+  expect(cam.zoom).toBeCloseTo(12, 3);
+  at = cam.screenToWorld(200, 150);
+  expect(at.x).toBeCloseTo(before.x, 3); expect(at.y).toBeCloseTo(before.y, 3);
+});
+test('smooth zoom target clamps, and fit() cancels a zoom in progress', () => {
+  const cam = new Camera(800, 600);
+  cam.zoomToward(400, 300, 1e9);
+  for (let i = 0; i < 300; i++) cam.update(16);
+  expect(cam.zoom).toBeCloseTo(cam.maxZoom, 3);
+  cam.zoomToward(400, 300, 1e-9); cam.fit(256, 256);
+  const z = cam.zoom; cam.update(16);
+  expect(cam.zoom).toBe(z);
+});

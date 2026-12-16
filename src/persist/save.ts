@@ -2,12 +2,15 @@ import { Sim } from '../sim/sim';
 import { World } from '../sim/world';
 import { SimEvent } from '../sim/events';
 import { SPECIES } from '../sim/species';
+import { HUMAN_FIELDS, CAMP_FIELDS, initForage } from '../sim/humans';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
-const VERSION = 2; // bumped when the simulation rules changed: older saves would continue under different rules
+const VERSION = 3; // 3 added people, camps and wild food
+const OLDEST_READABLE = 2; // version 2 worlds (animals only) still load
 type TA = Float32Array | Uint8Array | Int32Array | Uint32Array | Int8Array;
 const WORLD_FIELDS = ['elevation','moisture','temperature','fertility','plant','nutrients','water','danger','wear','soil','carcass'] as const;
+const WORLD_FIELDS_V3 = ['forage','forageCap','midden'] as const;
 const CREATURE_FIELDS = ['alive','species','tier','action','flags','sex','id','parentIdA','parentIdB','x','y','vx','vy','heading','energy','water','health','age','gest','mate','tx','ty','targetSlot','targetId','nextDecide','cause','dispUntil','genes','sire'] as const;
 const CTORS: Record<string, new (b: ArrayBufferLike, o: number, l: number) => TA> = { f32: Float32Array, u8: Uint8Array, i32: Int32Array, u32: Uint32Array, i8: Int8Array };
 const kindOf = (a: TA): string => a instanceof Float32Array ? 'f32' : a instanceof Uint8Array ? 'u8' : a instanceof Int32Array ? 'i32' : a instanceof Uint32Array ? 'u32' : 'i8';
@@ -17,6 +20,9 @@ export function serialize(sim: Sim): ArrayBuffer {
   const blobs: { name: string; arr: TA }[] = [];
   for (const f of WORLD_FIELDS) blobs.push({ name: 'w.' + f, arr: (w as unknown as Record<string, TA>)[f] });
   for (const f of CREATURE_FIELDS) blobs.push({ name: 'c.' + f, arr: (c as unknown as Record<string, TA>)[f] });
+  for (const f of WORLD_FIELDS_V3) blobs.push({ name: 'w.' + f, arr: w[f] });
+  for (const f of HUMAN_FIELDS) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
+  for (const f of CAMP_FIELDS) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
   blobs.push({ name: 'c.free', arr: Int32Array.from(c.freeList()) });
   ctx.mem.buffers().forEach((b, k) => blobs.push({ name: 'm.' + k, arr: b as TA }));
   ctx.anc.exportBuffers().forEach((b, k) => blobs.push({ name: 'a.' + k, arr: b }));
@@ -42,7 +48,7 @@ export function deserialize(buf: ArrayBuffer): Sim {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 12) throw new SaveError('This file is empty or too short to be a LIFEFORGE save.');
   const dv = new DataView(buf);
   if (dv.getUint32(0, true) !== MAGIC) throw new SaveError('This is not a LIFEFORGE save file.');
-  const ver = dv.getUint32(4, true); if (ver !== VERSION) throw new SaveError(`This save is version ${ver}; this build reads version ${VERSION}.`);
+  const ver = dv.getUint32(4, true); if (ver < OLDEST_READABLE || ver > VERSION) throw new SaveError(`This save is version ${ver}; this build reads version ${VERSION}.`);
   const hl = dv.getUint32(8, true); if (12 + hl > buf.byteLength) throw new SaveError('The save file is cut off (header incomplete).');
   let h: any;
   try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hl))); } catch { throw new SaveError('The save header is damaged.'); }
@@ -62,6 +68,12 @@ export function deserialize(buf: ArrayBuffer): Sim {
   for (const f of WORLD_FIELDS) { const a = need('w.' + f) as Float32Array; if (a.length !== h.w * h.h) throw new SaveError('World data size does not match.'); (world as any)[f] = a; }
   const sim = new Sim(h.seed, { w: h.w, h: h.h, capacity: h.capacity }, world);
   const ctx = sim.ctx, c = ctx.c;
+  if (ver >= 3) {
+    const fill = (name: string, dst: TA) => { const a = need(name); if (a.length !== dst.length) throw new SaveError('Data size does not match: ' + name); (dst as any).set(a); };
+    for (const f of WORLD_FIELDS_V3) fill('w.' + f, world[f]);
+    for (const f of HUMAN_FIELDS) fill('h.' + f, ctx.humans[f]);
+    for (const f of CAMP_FIELDS) fill('k.' + f, ctx.camps[f]);
+  } else initForage(world, h.seed);
   for (const f of CREATURE_FIELDS) { const a = need('c.' + f); const dst = (c as any)[f] as TA; if (a.length !== dst.length) throw new SaveError('Creature data size does not match.'); (dst as any).set(a); }
   const free = Array.from(need('c.free') as Int32Array); let live = 0, maxId = 0;
   for (let i = 0; i < h.high; i++) if (c.alive[i]) { live++; if (c.species[i] >= SPECIES.length) throw new SaveError('The save contains an unknown species.'); maxId = Math.max(maxId, c.id[i]); }

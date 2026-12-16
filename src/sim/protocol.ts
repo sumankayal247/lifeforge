@@ -3,6 +3,7 @@ export type Command =
   | { type: 'speed'; value: number }
   | { type: 'spawn'; species: number; x: number; y: number; n: number }
   | { type: 'cull'; species: number }
+  | { type: 'band' }
   | { type: 'pick'; x: number; y: number; r: number }
   | { type: 'inspect'; id: number }
   | { type: 'save' }
@@ -14,10 +15,12 @@ export type Command =
 export interface Snapshot {
   tick: number; achievedSpeed: number;
   /** per creature: id, x, y, heading, species, action, flags, ageFraction */ data: Float32Array;
+  /** per camp or ruin: x, y, shelter level, residents, has garden */ camps: number[];
   count: number; populations: number[]; season: number; rain: number; dayFraction: number;
 }
 export const SNAP_STRIDE = 8;
 export interface CreatureInfo {
+  person?: { name: string; partner: string | null; children: number; why: string; traits: number[]; camp: { people: number; food: number } | null };
   id: number; species: number; sex: number; age: number; adult: boolean; energy: number; water: number; health: number; action: number;
   genes: number[]; parentIds: [number, number]; memory: { kind: number; x: number; y: number; w: number }[]; x: number; y: number; pregnant: boolean; infected: boolean;
 }

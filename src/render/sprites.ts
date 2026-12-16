@@ -1,4 +1,4 @@
-import { RABBIT, DEER, LION, FOX } from '../sim/species';
+import { RABBIT, DEER, LION, FOX, HUMAN } from '../sim/species';
 
 /**
  * Procedural side-view animal sprites (facing +x): a small 2-bone leg rig, species-specific anatomy and fur.
@@ -37,22 +37,49 @@ function build(sp: number, young: boolean): Build {
 
 export class SpriteAtlas {
   private cache = new Map<string, HTMLCanvasElement>();
-  get(species: number, male: boolean, young: boolean, anim: Anim, frame: number): HTMLCanvasElement {
-    // only deer (antlers) and lions (mane) look different by sex
-    const m = male && !young && (species === DEER || species === LION);
-    const key = `${species}${m ? 'm' : 'f'}${young ? 'y' : 'a'}${anim}${frame}`;
+  /** any finished frame of the same animal, shown while the exact frame waits for its turn to be drawn */
+  private fallback = new Map<string, HTMLCanvasElement>();
+  private spent = 0;
+  /** drawing new frames is capped per displayed frame, so zooming in never freezes */
+  static BUDGET_MS = 4;
+  newFrame(): void { this.spent = 0; }
+  /** Draw the common frames ahead of time, a few milliseconds at a go. */
+  prewarm(): void {
+    const jobs: [number, boolean, boolean, Anim, number][] = [];
+    for (const anim of ['stand', 'walk', 'eat', 'rest', 'run'] as Anim[]) for (const sp of [RABBIT, DEER, FOX, LION]) for (const male of sp === DEER || sp === LION ? [false, true] : [false])
+      for (let f = 0; f < FRAMES[anim]; f++) jobs.push([sp, male, false, anim, f]);
+    let i = 0;
+    const work = () => {
+      const t0 = performance.now();
+      while (i < jobs.length && performance.now() - t0 < 6) { this.spent = 0; this.get(...jobs[i++]); }
+      if (i < jobs.length) setTimeout(work, 30);
+    };
+    setTimeout(work, 300);
+  }
+  get(species: number, male: boolean, young: boolean, anim: Anim, frame: number, tool = 0, look = 0): HTMLCanvasElement | null {
+    // deer (antlers), lions (mane) and people look different by sex
+    const m = male && (species === HUMAN || (!young && (species === DEER || species === LION)));
+    const skin = species === HUMAN ? look % SKINS.length : 0;
+    const base = `${species}${m ? 'm' : 'f'}${young ? 'y' : 'a'}.${tool}.${skin}`, key = `${base}${anim}${frame}`;
     let c = this.cache.get(key);
-    if (!c) { c = bake(species, m, young, anim, frame / FRAMES[anim]); this.cache.set(key, c); }
+    if (c) return c;
+    if (this.spent > SpriteAtlas.BUDGET_MS) return this.fallback.get(base) ?? null;
+    const t0 = performance.now();
+    c = bake(species, m, young, anim, frame / FRAMES[anim], tool, SKINS[skin]);
+    this.spent += performance.now() - t0;
+    this.cache.set(key, c); this.fallback.set(base, c);
     return c;
   }
 }
 
-function bake(sp: number, male: boolean, young: boolean, anim: Anim, t: number): HTMLCanvasElement {
+function bake(sp: number, male: boolean, young: boolean, anim: Anim, t: number, tool: number, skin: string): HTMLCanvasElement {
   const cv = document.createElement('canvas'); cv.width = PX; cv.height = PX;
   const g = cv.getContext('2d')!;
   g.scale(PX / BOX, PX / BOX); g.lineJoin = 'round'; g.lineCap = 'round';
-  shadow(g, sp === RABBIT ? 64 : sp === FOX ? 82 : 98);
-  if (sp === RABBIT) rabbit(g, young, anim, t); else quadruped(g, sp, male, young, anim, t);
+  shadow(g, sp === RABBIT || sp === HUMAN ? 64 : sp === FOX ? 82 : 98);
+  if (sp === HUMAN) human(g, male, young, anim, t, tool, skin);
+  else if (sp === RABBIT) rabbit(g, young, anim, t);
+  else quadruped(g, sp, male, young, anim, t);
   return cv;
 }
 
@@ -352,4 +379,90 @@ function rabbit(g: G, young: boolean, anim: Anim, t: number): void {
   ear(-10, earRot - 0.08, c.fur);
   g.restore();
   g.restore();
+}
+
+const SKINS = ['#8d5a3b', '#a9714b', '#6f432b', '#c08a62'];
+/** A person, side view. tool: 0 nothing, 1 a bundle of food on the back, 2 a hunting spear. */
+function human(g: G, male: boolean, young: boolean, anim: Anim, t: number, tool: number, skin: string): void {
+  const TAU = Math.PI * 2, run = anim === 'run', moving = run || anim === 'walk', sit = anim === 'rest', work = anim === 'eat';
+  const hair = '#191210', hide = male ? '#8a6a43' : '#a4572f', hideDark = male ? '#5f472b' : '#713b1f';
+  const s = young ? 0.92 : 1, legL = young ? 78 : 96, torso = young ? 66 : 76, headR = young ? 27 : 23;
+  const bob = moving ? Math.abs(Math.sin(t * TAU)) * (run ? 9 : 3) : Math.sin(t * TAU) * 0.8;
+  const hipX = MID - (work ? 28 : 6), hipY = sit ? GROUND - 30 : GROUND - legL - bob + (work ? 14 : 0);
+  const lean = run ? 0.38 : work ? 1.15 + Math.sin(t * TAU) * 0.12 : sit ? 0.12 : moving ? 0.1 : 0;
+  const shX = hipX + Math.sin(lean) * torso * s, shY = hipY - Math.cos(lean) * torso * s;
+  const limb = (x: number, y: number, fx: number, fy: number, len: number, w: number, bend: number, col: string) => {
+    const a = len * 0.52;
+    let dx = fx - x, dy = fy - y, d = Math.hypot(dx, dy) || 1;
+    if (d > 2 * a - 0.5) { const q = (2 * a - 0.5) / d; dx *= q; dy *= q; d = 2 * a - 0.5; fx = x + dx; fy = y + dy; }
+    const off = Math.sqrt(Math.max(0, a * a - (d * d) / 4)) * bend;
+    const kx = x + dx / 2 - (dy / d) * off, ky = y + dy / 2 + (dx / d) * off;
+    g.strokeStyle = col; g.lineWidth = w * 1.25; g.beginPath(); g.moveTo(x, y); g.lineTo(kx, ky); g.stroke();
+    g.lineWidth = w; g.beginPath(); g.moveTo(kx, ky); g.lineTo(fx, fy); g.stroke();
+    return [fx, fy] as const;
+  };
+  const stride = run ? 62 : moving ? 34 : 0, lift = run ? 44 : 18;
+  const leg = (p: number, col: string) => {
+    let fx: number, fy: number;
+    if (sit) { fx = hipX + 74 + p * 16; fy = GROUND - 4; }
+    else if (moving) { const a = (t + p * 0.5) * TAU; fx = hipX + Math.cos(a) * stride; fy = GROUND - Math.max(0, Math.sin(a)) * lift; }
+    else { fx = hipX + (p ? 14 : -10); fy = GROUND; }
+    const [x, y] = limb(hipX, hipY, fx, fy, legL, 17, sit ? -0.9 : -0.35, col);
+    g.fillStyle = col; oval(g, x + 11, y - 5, 19, 8); g.fill();
+  };
+  const arm = (p: number, col: string) => {
+    const L = (young ? 66 : 82);
+    let hx: number, hy: number;
+    if (work) { hx = shX + 22 + p * 14 + Math.sin(t * TAU + p * 2) * 10; hy = GROUND - 14 - p * 8; }
+    else if (sit) { hx = shX + 56; hy = shY + 58; }
+    else if (moving) { const a = (t + p * 0.5 + 0.5) * TAU; hx = shX + Math.cos(a) * (run ? 54 : 30); hy = shY + L - 12 - (run ? 30 : 6) + Math.sin(a) * 10; }
+    else if (tool === 2 && p === 1) { hx = shX + 40; hy = shY + 30; }
+    else { hx = shX + (p ? 12 : -8); hy = shY + L - 6; }
+    const [x, y] = limb(shX, shY + 10, hx, hy, L, 13, work ? -0.2 : 0.35, col);
+    g.fillStyle = col; oval(g, x, y, 9, 9); g.fill();
+    return [x, y] as const;
+  };
+  leg(0, shade(skin, -0.25));
+  arm(0, shade(skin, -0.25));
+  if (tool === 1) { // bundle on the back
+    g.save(); g.translate(shX - 38, shY + 30); g.rotate(lean);
+    g.fillStyle = '#b08d57'; oval(g, 0, 0, 34, 42); g.fill();
+    g.strokeStyle = '#6b5130'; g.lineWidth = 4; g.beginPath(); g.moveTo(-28, -10); g.lineTo(32, 12); g.stroke();
+    g.fillStyle = '#7e3f5d'; oval(g, -6, -38, 9, 9); g.fill(); oval(g, 10, -36, 8, 8); g.fill();
+    g.fillStyle = '#4f7a35'; oval(g, 0, -48, 16, 8, -0.4); g.fill();
+    g.restore();
+  }
+  // torso and clothing
+  g.save(); g.translate(hipX, hipY); g.rotate(lean); g.scale(s, s);
+  g.fillStyle = skin; g.beginPath(); g.roundRect(-23, -torso, 48, torso + 8, 20); g.fill();
+  g.beginPath();
+  if (male) { g.moveTo(-27, -20); g.lineTo(28, -20); g.lineTo(34, 30); g.lineTo(-31, 28); }
+  else { g.moveTo(-24, -torso + 14); g.lineTo(27, -torso + 26); g.lineTo(37, 42); g.lineTo(-34, 39); }
+  g.closePath(); g.fillStyle = hide; g.fill();
+  fur(g, -36, -torso, 74, torso + 44, { fur: hide, dark: hideDark, light: '#d0a46c', belly: hide, leg: hide, sock: hide }, 90);
+  g.restore();
+  leg(1, skin);
+  // head
+  g.save(); g.translate(shX + Math.sin(lean) * 34 + 4, shY - Math.cos(lean) * 34); g.rotate(lean * 0.55); g.scale(s, s);
+  if (!male) { g.fillStyle = hair; oval(g, -14, 8, 27, 36, 0.25); g.fill(); }
+  g.fillStyle = skin; oval(g, 0, 0, headR, headR * 1.12); g.fill();
+  oval(g, headR - 1, 5, 8, 7); g.fill(); // nose
+  g.fillStyle = hair; g.beginPath(); g.ellipse(-3, -7, headR + 3, headR * 0.95, -0.15, Math.PI * 0.82, Math.PI * 1.93); g.closePath(); g.fill();
+  if (male && !young) { g.globalAlpha = 0.75; g.beginPath(); g.ellipse(5, 17, 19, 12, 0, 0, Math.PI); g.fill(); g.globalAlpha = 1; }
+  g.fillStyle = shade(skin, -0.18); oval(g, -6, 4, 6, 9); g.fill(); // ear
+  if (sit && t > 0.6) { g.strokeStyle = '#120c09'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(7, -2); g.quadraticCurveTo(12, 2, 17, -2); g.stroke(); }
+  else eye(g, 12, -3, 4.2, '#2a1a10');
+  g.strokeStyle = '#3a1f17'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(9, 15); g.quadraticCurveTo(15, 18, 20, 13); g.stroke();
+  g.restore();
+  const [ax, ay] = arm(1, skin);
+  if (tool === 2) {
+    g.save(); g.translate(ax, ay); g.rotate(run ? -0.15 : -1.15);
+    g.strokeStyle = '#7a5a33'; g.lineWidth = 6; g.beginPath(); g.moveTo(-95, 0); g.lineTo(118, 0); g.stroke();
+    g.fillStyle = '#9aa0a3'; g.beginPath(); g.moveTo(114, -11); g.lineTo(156, 0); g.lineTo(114, 11); g.closePath(); g.fill();
+    g.restore();
+  }
+}
+function shade(hex: string, f: number): string {
+  const n = parseInt(hex.slice(1), 16), ch = (v: number) => Math.round(v + (f > 0 ? (255 - v) * f : v * f));
+  return '#' + ((1 << 24) | (ch((n >> 16) & 255) << 16) | (ch((n >> 8) & 255) << 8) | ch(n & 255)).toString(16).slice(1);
 }
