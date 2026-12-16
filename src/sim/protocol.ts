@@ -21,6 +21,7 @@ export interface Snapshot {
 }
 export const SNAP_STRIDE = 8;
 export interface CreatureInfo {
+  wary?: number; cover?: number; generation?: number;
   person?: { name: string; partner: string | null; children: number; why: string; traits: number[]; camp: { people: number; food: number } | null };
   id: number; species: number; sex: number; age: number; adult: boolean; energy: number; water: number; health: number; action: number;
   genes: number[]; parentIds: [number, number]; memory: { kind: number; x: number; y: number; w: number }[]; x: number; y: number; pregnant: boolean; infected: boolean;
@@ -30,6 +31,6 @@ export type ToMain =
   | { type: 'snap'; snap: Snapshot }
   | { type: 'fields'; plant: Float32Array; fertility: Float32Array; flora: Float32Array }
   | { type: 'picked'; info: CreatureInfo | null }
-  | { type: 'events'; events: import('./events').SimEvent[]; history: { tick: number; pop: number[] }[] }
+  | { type: 'events'; events: import('./events').SimEvent[]; history: { tick: number; pop: number[] }[]; lessons: import('./learning').Lesson[] }
   | { type: 'saved'; data: ArrayBuffer }
   | { type: 'error'; message: string };

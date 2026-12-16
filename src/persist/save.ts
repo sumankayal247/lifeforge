@@ -10,7 +10,8 @@ import { HUMAN_FIELDS, CAMP_FIELDS, initForage } from '../sim/humans';
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
 const CREATURE_FIELDS_V10 = ['anchorX', 'anchorY', 'anchorAt'] as const;
-const VERSION = 10; // 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
+const CREATURE_FIELDS_V11 = ['wary', 'coverLove', 'gen'] as const;
+const VERSION = 11; // 11 learning; 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
 const CREATURE_FIELDS_V8 = ['fat'] as const;
 const CREATURE_FIELDS_V7 = ['homeX', 'homeY'] as const;
 const CREATURE_FIELDS_V6 = ['bodySlot', 'bodyId'] as const;
@@ -18,12 +19,12 @@ const CREATURE_FIELDS_V5 = ['alarmDue', 'alarmX', 'alarmY', 'alarmHops', 'alarmC
 /** per-creature arrays introduced after version 3; older saves keep the fresh defaults */
 const CREATURE_FIELDS_V4 = ['stamina', 'pause'] as const;
 const OLDEST_READABLE = 2; // version 2 worlds (animals only) still load
-type TA = Float32Array | Uint8Array | Int32Array | Uint32Array | Int8Array;
+type TA = Float32Array | Uint8Array | Uint16Array | Int32Array | Uint32Array | Int8Array;
 const WORLD_FIELDS = ['elevation','moisture','temperature','fertility','plant','nutrients','water','danger','wear','soil','carcass'] as const;
 const WORLD_FIELDS_V3 = ['forage','forageCap','midden'] as const;
 const CREATURE_FIELDS = ['alive','species','tier','action','flags','sex','id','parentIdA','parentIdB','x','y','vx','vy','heading','energy','water','health','age','gest','mate','tx','ty','targetSlot','targetId','nextDecide','cause','dispUntil','genes','sire'] as const;
-const CTORS: Record<string, new (b: ArrayBufferLike, o: number, l: number) => TA> = { f32: Float32Array, u8: Uint8Array, i32: Int32Array, u32: Uint32Array, i8: Int8Array };
-const kindOf = (a: TA): string => a instanceof Float32Array ? 'f32' : a instanceof Uint8Array ? 'u8' : a instanceof Int32Array ? 'i32' : a instanceof Uint32Array ? 'u32' : 'i8';
+const CTORS: Record<string, new (b: ArrayBufferLike, o: number, l: number) => TA> = { f32: Float32Array, u8: Uint8Array, u16: Uint16Array, i32: Int32Array, u32: Uint32Array, i8: Int8Array };
+const kindOf = (a: TA): string => a instanceof Float32Array ? 'f32' : a instanceof Uint8Array ? 'u8' : a instanceof Uint16Array ? 'u16' : a instanceof Int32Array ? 'i32' : a instanceof Uint32Array ? 'u32' : 'i8';
 
 export function serialize(sim: Sim): ArrayBuffer {
   const ctx = sim.ctx, c = ctx.c, w = ctx.world;
@@ -38,6 +39,7 @@ export function serialize(sim: Sim): ArrayBuffer {
   for (const f of CREATURE_FIELDS_V8) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of FLORA_FIELDS) blobs.push({ name: 'f.' + f, arr: ctx.flora[f] });
   for (const f of CREATURE_FIELDS_V10) blobs.push({ name: 'c.' + f, arr: c[f] });
+  for (const f of CREATURE_FIELDS_V11) blobs.push({ name: 'c.' + f, arr: c[f] as TA });
   for (const f of WORLD_FIELDS_V3) blobs.push({ name: 'w.' + f, arr: w[f] });
   for (const f of HUMAN_FIELDS) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
   for (const f of CAMP_FIELDS) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
@@ -101,6 +103,7 @@ export function deserialize(buf: ArrayBuffer): Sim {
     reindex(fl, world);
   } else initFlora(ctx.flora, world, h.seed); // worlds from before there were trees get their woods now
   if (ver >= 10) for (const f of CREATURE_FIELDS_V10) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
+  if (ver >= 11) for (const f of CREATURE_FIELDS_V11) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 8) for (const f of CREATURE_FIELDS_V8) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 7) for (const f of CREATURE_FIELDS_V7) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 5) for (const f of CREATURE_FIELDS_V5) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }

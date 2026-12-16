@@ -6,6 +6,7 @@ import { FLAG_PREGNANT, FLAG_INFECTED, FLAG_IMMUNE, FLAG_HURT } from './creature
 import { Action } from './actions';
 import { seasonPhase } from './plants';
 import { addBody } from './bodies';
+import { inheritLessons } from './learning';
 import { mournFor } from './humans';
 
 export const CAUSE_OLD = 0, CAUSE_STARVE = 1, CAUSE_THIRST = 2, CAUSE_PREDATION = 3, CAUSE_DISEASE = 4, CAUSE_OTHER = 5;
@@ -121,6 +122,7 @@ export function stepGestation(ctx: SimContext, i: number): void {
     const ch = spawnCreature(ctx, c.species[i], c.x[i] + (ctx.rng.next() - 0.5), c.y[i] + (ctx.rng.next() - 0.5), false);
     if (ch < 0) break;
     inheritFrom(c, ch, c.genes, i * G2, c.sire, i * G2, ctx.rng, ctx.params.mutation);
+    inheritLessons(ctx, ch, i);
     if (c.homeX[i] >= 0) { c.homeX[ch] = c.homeX[i]; c.homeY[ch] = c.homeY[i]; } // born into its mother's warren or range
     c.parentIdA[ch] = c.id[i]; c.parentIdB[ch] = c.mate[i]; ctx.anc.record(c.id[ch], c.id[i], c.mate[i]);
     c.energy[ch] = 0.7; c.water[ch] = 0.8; ctx.stats.births++;

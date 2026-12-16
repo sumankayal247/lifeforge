@@ -21,7 +21,14 @@ export function renderInspector(el: HTMLElement, i: CreatureInfo | null): void {
   }
   el.innerHTML = `<div style="margin:6px 0 2px"><b style="color:${sp.color}">${sp.name} #${i.id}</b> ${i.sex === 0 ? '♀' : '♂'} · ${(i.age / TICKS_PER_YEAR).toFixed(1)} y ${i.adult ? '' : '(juvenile)'} · ${ACTION_NAMES[i.action]}${i.pregnant ? ' · pregnant' : ''}${i.infected ? ' · sick' : ''}</div>
   <div>energy ${bar(i.energy, '#e0b04a')} water ${bar(i.water, '#4aa3e0')} health ${bar(i.health, '#6ac26a')}</div>
+  <div style="margin-top:3px">${describeLessons(i.wary ?? 0, i.cover ?? 0)} · generation ${i.generation ?? 0}</div>
   <div style="opacity:.85;margin-top:3px">parents ${i.parentIds[0] ? '#' + i.parentIds[0] + ' & #' + i.parentIds[1] : 'founder'}</div>
   <details open style="margin-top:3px"><summary>genes</summary>${i.genes.map((v, k) => `<div style="font-size:11px">${GENES[k]} ${bar(v, '#9b8cff')}</div>`).join('')}</details>
   <details style="margin-top:3px"><summary>memory (${i.memory.length})</summary>${i.memory.map(m => `<div style="font-size:11px">${MEM[m.kind]} at ${m.x.toFixed(0)},${m.y.toFixed(0)} ${bar(m.w, '#caa')}</div>`).join('') || '<div style="font-size:11px;opacity:.6">nothing yet</div>'}</details>`;
+}
+
+function describeLessons(wary: number, cover: number): string {
+  const w = wary > 0.45 ? 'very wary' : wary > 0.15 ? 'wary' : wary < -0.15 ? 'bold' : 'nothing learned about predators yet';
+  const c = cover > 0.2 ? ', keeps to the trees' : cover < -0.2 ? ', prefers open ground' : '';
+  return 'learned: ' + w + c;
 }

@@ -31,13 +31,17 @@ worker.onmessage = (e: MessageEvent<ToMain>) => {
   else if (m.type === 'snap') { snap = m.snap; renderer.pushSnapshot(m.snap, clock.onSnapshot(m.snap.tick, performance.now())); send({ type: 'recycle', buffer: m.snap.data }, [m.snap.data.buffer]); }
   else if (m.type === 'fields') { renderer.setFields(m.plant, m.fertility, snap?.season ?? 0.5); renderer.setFlora(m.flora); }
   else if (m.type === 'picked') { if (meeting && m.info?.id !== meeting) return; meeting = 0; selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
-  else if (m.type === 'events') { events = m.events; history = m.history; drawGraph(graph, history); renderFeed(); }
+  else if (m.type === 'events') { events = m.events; history = m.history; drawGraph(graph, history); renderFeed(); renderLearned(m.lessons); }
   else if (m.type === 'saved') { lastSaveAt = performance.now(); if (pendingExport) { download(m.data); pendingExport = false; } else putSave(m.data).catch(() => {}); }
   else if (m.type === 'error') { message = m.message; setTimeout(() => (message = ''), 12000); if (booting) { booting = false; message = 'Your previous world could not be opened, so a new one was started. The old save was kept. (' + m.message + ')'; backupSave().catch(() => {}).finally(() => startWorld(1)); } }
 };
 let pendingExport = false, booting = true, meeting = 0, bandAskedAt = 0;
 function download(data: ArrayBuffer) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = `lifeforge-${seed}.lfrg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
+function renderLearned(ls: import('./sim/learning').Lesson[]) {
+  const rows = ls.filter(l => l.species !== HUMAN && l.animals > 0).map(l => `<tr><td style="color:${SPECIES[l.species].color}">${SPECIES[l.species].name}</td><td style="text-align:right">${l.wary >= 0 ? '+' : ''}${Math.round(l.wary * 100)}</td><td style="text-align:right">${l.cover >= 0 ? '+' : ''}${Math.round(l.cover * 100)}</td><td style="text-align:right">${l.generation.toFixed(1)}</td></tr>`).join('');
+  document.getElementById('learned')!.innerHTML = rows ? `<div style="margin-top:6px;opacity:.7">What they have learned</div><table style="width:100%;font-size:11px;border-collapse:collapse"><tr style="opacity:.6"><td></td><td style="text-align:right">wariness</td><td style="text-align:right">likes cover</td><td style="text-align:right">generation</td></tr>${rows}</table>` : '';
+}
 function renderFeed() {
   const people = events.filter(e => e.kind >= EventKind.HumanBirth).slice(-10).reverse();
   const wild = events.filter(e => e.kind < EventKind.HumanBirth && (e.kind !== EventKind.Birth || e.count > 3)).slice(-10).reverse();
