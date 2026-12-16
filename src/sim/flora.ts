@@ -23,12 +23,55 @@ export class Flora {
   cell = new Int32Array(MAX); age = new Uint32Array(MAX);
   size = new Float32Array(MAX); fruit = new Float32Array(MAX);
   free = new Int32Array(MAX);
+  /** which disease the plant has (0 none) and for how many visits */ sick = new Uint8Array(MAX); sickFor = new Uint16Array(MAX);
   /** [0] next id, [1] high-water slot, [2] free count */ meta = new Uint32Array([1, 0, 0]);
   /** derived: slot + 1 of the plant in each cell, and how many cover-sized plants touch each cell */
   at: Int32Array; cover: Uint8Array;
   constructor(cells: number) { this.at = new Int32Array(cells); this.cover = new Uint8Array(cells); }
 }
 export const FLORA_FIELDS = ['id', 'kind', 'dead', 'cell', 'age', 'size', 'fruit', 'free', 'meta'] as const;
+export const FLORA_FIELDS_V14 = ['sick', 'sickFor'] as const;
+
+export const BEETLE = 1, WILT = 2, ROT = 3;
+/** One visit is four days. `lasts` is visits from infection to death; `reach` in cells of 20 m; `spread` is the chance per try, three tries a visit. */
+const DISEASES = [
+  { hosts: [] as number[], lasts: 0, reach: 0, spread: 0, arrives: 0, minSize: 0 },
+  // bark beetles: fly a hundred metres or more and kill within weeks to months; outbreaks ride on drought (Wermelinger 2004)
+  { hosts: [PINE], lasts: 15, reach: 6, spread: 0.22, arrives: 0.00002, minSize: 0.6 },
+  // oak wilt: moves through root grafts between oaks 15-30 m apart and kills in weeks to a year or so (Juzwik et al. 2008)
+  { hosts: [OAK], lasts: 28, reach: 1.5, spread: 0.035, arrives: 0.00001, minSize: 0.35 },
+  // Armillaria root rot: creeps about a metre a year and takes years to kill (Shaw & Kile 1991)
+  { hosts: [PINE, OAK], lasts: 150, reach: 1.5, spread: 0.0025, arrives: 0.000012, minSize: 0.5 },
+];
+function killTree(f: Flora, w: World, s: number): void {
+  if (f.dead[s]) return;
+  if (gives(f, s)) shadeCells(f, w, f.cell[s], -1);
+  f.dead[s] = 1; f.age[s] = 0; f.fruit[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0;
+}
+/** One four-day visit of disease to one living plant: catch something new, or worsen and pass it on. */
+export function diseaseVisit(f: Flora, w: World, s: number, wet: number, phase: number, rng: Rng): void {
+  const dry = wet < 0.3;
+  if (!f.sick[s]) {
+    for (let d = BEETLE; d <= ROT; d++) {
+      const D = DISEASES[d];
+      if (D.hosts.includes(f.kind[s]) && f.size[s] >= D.minSize && rng.next() < D.arrives * (dry ? (d === WILT ? 1 : 12) : 1)) { f.sick[s] = d; f.sickFor[s] = 0; return; }
+    }
+    return;
+  }
+  const d = f.sick[s], D = DISEASES[d];
+  if (++f.sickFor[s] >= D.lasts) { killTree(f, w, s); return; }
+  if (d === BEETLE && (phase < 0.2 || phase > 0.8)) return; // too cold to fly
+  // a watered pine drowns beetles in resin; a thirsty one cannot
+  const p = D.spread * (d === BEETLE && !dry ? 0.15 : 1), x = f.cell[s] % w.w, y = (f.cell[s] / w.w) | 0;
+  for (let n = 0; n < 3; n++) {
+    if (rng.next() >= p) continue;
+    const tx = x + Math.round((rng.next() * 2 - 1) * D.reach), ty = y + Math.round((rng.next() * 2 - 1) * D.reach);
+    if (!w.inBounds(tx, ty)) continue;
+    const t = f.at[w.idx(tx, ty)] - 1;
+    if (t < 0 || f.dead[t] || f.sick[t] || !D.hosts.includes(f.kind[t]) || f.size[t] < D.minSize) continue;
+    f.sick[t] = d; f.sickFor[t] = 0;
+  }
+}
 
 function shadeCells(f: Flora, w: World, cell: number, d: number): void {
   const x = cell % w.w, y = (cell / w.w) | 0;
@@ -49,7 +92,7 @@ export function plantAt(f: Flora, w: World, kind: number, x: number, y: number, 
   if (f.meta[2] > 0) s = f.free[--f.meta[2]];
   else if (f.meta[1] < MAX) s = f.meta[1]++;
   else return -1;
-  f.id[s] = f.meta[0]++; f.kind[s] = kind; f.dead[s] = 0; f.cell[s] = cell; f.age[s] = 0; f.fruit[s] = 0; f.size[s] = 0;
+  f.id[s] = f.meta[0]++; f.kind[s] = kind; f.dead[s] = 0; f.cell[s] = cell; f.age[s] = 0; f.fruit[s] = 0; f.size[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0;
   f.at[cell] = s + 1;
   resize(f, w, s, size);
   return s;
@@ -57,7 +100,7 @@ export function plantAt(f: Flora, w: World, kind: number, x: number, y: number, 
 function remove(f: Flora, w: World, s: number): void {
   resize(f, w, s, 0);
   w.nutrients[f.cell[s]] += 0.1;
-  f.at[f.cell[s]] = 0; f.id[s] = 0; f.dead[s] = 0; f.fruit[s] = 0; f.free[f.meta[2]++] = s;
+  f.at[f.cell[s]] = 0; f.id[s] = 0; f.dead[s] = 0; f.fruit[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0; f.free[f.meta[2]++] = s;
 }
 /** Rebuild the per-cell index and cover grid from the plants themselves (after loading a save). */
 export function reindex(f: Flora, w: World): void {
@@ -89,7 +132,7 @@ export function mastYear(seed: number, year: number): boolean {
 /** One day in the life of the woods. Each plant is visited every fourth day. */
 export function floraTick(ctx: SimContext): void {
   const f = ctx.flora, w = ctx.world, day = Math.floor(ctx.tick / 24), dt = 4 * 24;
-  const rng = new Rng(ctx.seed * 7919 + day);
+  const rng = new Rng(ctx.seed * 7919 + day), sickRng = new Rng(ctx.seed * 104729 + day);
   const season = growthSeason(ctx.tick), wet = wetness(ctx.seed, ctx.tick), phase = seasonPhase(ctx.tick), mast = mastYear(ctx.seed, Math.floor(ctx.tick / Y));
   const high = f.meta[1];
   for (let s = day & 3; s < high; s += 4) {
@@ -104,9 +147,10 @@ export function floraTick(ctx: SimContext): void {
     else f.fruit[s] *= 0.55;
     // death: old age, or a small plant losing to drought
     if (f.age[s] > k.life * Y * (0.8 + 0.4 * rng.next()) || (size < 0.2 && wet < 0.15 && rng.next() < 0.08)) {
-      if (size < COVER_SIZE) remove(f, w, s); else { resize(f, w, s, size); shadeCells(f, w, cell, -1); f.dead[s] = 1; f.age[s] = 0; f.fruit[s] = 0; }
+      if (size < COVER_SIZE) remove(f, w, s); else { resize(f, w, s, size); killTree(f, w, s); }
       continue;
     }
+    if (f.kind[s] !== SHRUB) { diseaseVisit(f, w, s, wet, phase, sickRng); if (f.dead[s]) continue; }
     // seed: nearly all lands close by, a little is carried off by birds and animals
     if (size > 0.6 && rng.next() < k.seed * (0.4 + wet)) {
       const far = rng.next() < 0.08, r = far ? 8 + rng.next() * 25 : 1 + rng.next() * 2.2, a = rng.next() * Math.PI * 2;

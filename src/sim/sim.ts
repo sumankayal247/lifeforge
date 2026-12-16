@@ -98,16 +98,16 @@ export class Sim {
     for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN) { mix(hu.partnerId[i]); mix(hu.campId[i]); mix(Math.round(hu.carry[i] * 1000)); for (let q = 0; q < 6; q++) mix(hu.kin[i * 6 + q]); for (let q = 0; q < 5; q++) mix(hu.traits[i * 5 + q]); }
     for (let s = 0; s < MAX_CAMPS; s++) if (ctx.camps.id[s]) { mix(ctx.camps.id[s]); mix(Math.round(ctx.camps.x[s] * 100)); mix(Math.round(ctx.camps.store[s] * 1000)); mix(Math.round(ctx.camps.hut[s] * 1000)); }
     const fl = ctx.flora; mix(fl.meta[0]); mix(fl.meta[2]);
-    for (let s = 0; s < fl.meta[1]; s++) if (fl.id[s]) { mix(fl.id[s]); mix(fl.cell[s]); mix(fl.kind[s] + 4 * fl.dead[s]); mix(Math.round(fl.size[s] * 1000)); mix(Math.round(fl.fruit[s] * 1000)); }
+    for (let s = 0; s < fl.meta[1]; s++) if (fl.id[s]) { mix(fl.id[s]); mix(fl.cell[s]); mix(fl.kind[s] + 4 * fl.dead[s] + 8 * fl.sick[s]); mix(Math.round(fl.size[s] * 1000)); mix(Math.round(fl.fruit[s] * 1000)); }
     const f = ctx.world.forage; for (let i = 0; i < f.length; i += 11) mix(Math.round(f[i] * 10000));
     return h >>> 0;
   }
 
-  /** every tree and shrub, packed for drawing: x, y, kind (+4 if dead), size, fruit */
+  /** every tree and shrub, packed for drawing: x, y, kind (+4 if dead, +8 if sick), size, fruit */
   floraView(): Float32Array {
     const f = this.ctx.flora, w = this.ctx.world.w, out = new Float32Array(f.meta[1] * 5);
     let k = 0;
-    for (let s = 0; s < f.meta[1]; s++) if (f.id[s]) { out[k++] = f.cell[s] % w; out[k++] = (f.cell[s] / w) | 0; out[k++] = f.kind[s] + 4 * f.dead[s]; out[k++] = f.size[s]; out[k++] = f.fruit[s]; }
+    for (let s = 0; s < f.meta[1]; s++) if (f.id[s]) { out[k++] = f.cell[s] % w; out[k++] = (f.cell[s] / w) | 0; out[k++] = f.kind[s] + 4 * f.dead[s] + (f.sick[s] ? 8 : 0); out[k++] = f.size[s]; out[k++] = f.fruit[s]; }
     return out.subarray(0, k);
   }
   snapshot(reuse?: Float32Array): Snapshot {

@@ -12,14 +12,15 @@ export function canopyAlpha(kind: number, zoom: number): number {
 
 export class TreeAtlas {
   private cache = new Map<string, HTMLCanvasElement>();
-  get(kind: number, dead: boolean, season: number, fruit: boolean, variant: number): HTMLCanvasElement {
+  get(kind: number, dead: boolean, season: number, fruit: boolean, variant: number, sick = false): HTMLCanvasElement {
     const s = season < 0.18 || season >= 0.9 ? 0 : season < 0.42 ? 1 : season < 0.7 ? 2 : 3; // winter, spring, summer, autumn
-    const key = `${kind}${dead ? 'd' : ''}${s}${fruit ? 'f' : ''}${variant}`;
+    const key = `${kind}${dead ? 'd' : ''}${s}${fruit ? 'f' : ''}${sick ? 's' : ''}${variant}`;
     let c = this.cache.get(key);
     if (!c) {
       c = document.createElement('canvas'); c.width = TREE_BOX; c.height = TREE_BOX;
       const g = c.getContext('2d')!; g.lineJoin = 'round'; g.lineCap = 'round';
       draw(g, kind, dead, s, fruit, variant);
+      if (sick) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(205,160,35,.5)'; g.fillRect(0, 0, TREE_BOX, TREE_BOX); g.globalCompositeOperation = 'source-over'; }
       this.cache.set(key, c);
     }
     return c;
