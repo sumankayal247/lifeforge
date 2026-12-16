@@ -38,3 +38,7 @@ Recovery must come from real mechanisms, never respawns: compensatory breeding w
 (r-strategists like rabbits rebound fast, lions slowly), natal dispersal of young animals into empty ground and
 toward distant mates (recolonisation from surviving pockets), plant seed banks, slow soil recovery, predators
 starving or leaving when prey is gone, migration toward food and water. Total extinction of a species stays final.
+
+## Lions are visitors (user, 2026-12-16)
+The map is ~26 km2 and a pride's range is 50-200 km2, so lions walk in from outside, hunt for days or weeks, and walk out
+again (src/sim/visitors.ts). This is the one approved exception to "immigration is God-mode only". They do not breed on the map.

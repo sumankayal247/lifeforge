@@ -46,8 +46,8 @@ test('a mating pair gives 1..litter offspring after gestation; children are juve
   const kids: number[] = []; ctx.c.forEachAlive(i => { if (ctx.c.parentIdA[i] === ctx.c.id[f]) kids.push(i); });
   if (kids.length >= 2) { ctx.c.sex[kids[0]] = 0; ctx.c.sex[kids[1]] = 1; ctx.c.age[kids[0]] = ctx.c.age[kids[1]] = 1e6; expect(tryMate(ctx, kids[0], kids[1])).toBe(false); }
 });
-test('extinction event fires exactly once when the last lion dies', () => {
-  const ctx = arena(); const a = sp(ctx, LION, 5, 5), b = sp(ctx, LION, 6, 6);
+test('extinction event fires exactly once when the last fox dies', () => {
+  const ctx = arena(); const a = sp(ctx, 3, 5, 5), b = sp(ctx, 3, 6, 6);
   die(ctx, a, 0); expect(ctx.events.toArray().filter(e => e.kind === EventKind.Extinction).length).toBe(0);
   die(ctx, b, 0); expect(ctx.events.toArray().filter(e => e.kind === EventKind.Extinction).length).toBe(1);
 });
@@ -79,12 +79,12 @@ test('an outbreak grows with density and dies out; a sparse population is not wi
   expect(dense.end).toBeLessThan(dense.peak);
 });
 test('optional immigration (off by default) is logged as Migration and respects the delay', () => {
-  const ctx = arena(); ctx.params.immigrationDelay = 100; ctx.params.autoImmigration = true; const a = sp(ctx, LION, 5, 5);
+  const ctx = arena(); ctx.params.immigrationDelay = 100; ctx.params.autoImmigration = true; const a = sp(ctx, 3, 5, 5);
   die(ctx, a, 0);
   ctx.tick += 50; for (let k = 0; k < 400; k++) immigrationCheck(ctx);
-  expect(ctx.pop[LION]).toBe(0);
-  ctx.tick += 200; for (let k = 0; k < 400 && ctx.pop[LION] === 0; k++) immigrationCheck(ctx);
-  expect(ctx.pop[LION]).toBeGreaterThan(0);
+  expect(ctx.pop[3]).toBe(0);
+  ctx.tick += 200; for (let k = 0; k < 400 && ctx.pop[3] === 0; k++) immigrationCheck(ctx);
+  expect(ctx.pop[3]).toBeGreaterThan(0);
   expect(ctx.events.toArray().some(e => e.kind === EventKind.Migration)).toBe(true);
   void outbreakCheck;
 });

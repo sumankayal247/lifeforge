@@ -8,6 +8,7 @@ import { initForage, growForage, foundBand, stepHuman, campTick, campOf, partner
 import { nameOf } from './names';
 import { ageBodies } from './bodies';
 import { wetness } from './environment';
+import { visitTick } from './visitors';
 import { initFlora, floraTick } from './flora';
 import { stepCreature } from './ai';
 import { outbreakCheck, immigrationCheck, die, CAUSE_OTHER } from './lifecycle';
@@ -60,7 +61,7 @@ export class Sim {
     const rabbits = Math.max(60, Math.floor(land.length / 14)), deer = Math.max(20, Math.floor(land.length / 60));
     place(RABBIT, rabbits, 6); place(DEER, deer, 5);
     place(FOX, Math.max(2, Math.floor(rabbits / 90)), 2);
-    place(LION, Math.max(2, Math.floor(deer / 80)), 2);
+    // no resident lions: they walk in from outside (see visitors.ts)
   }
 
   step(n = 1): void {
@@ -77,6 +78,7 @@ export class Sim {
       if (ctx.tick % 24 === 0) { ageBodies(ctx, 24); floraTick(ctx); }
       for (let i = 0; i < c.high; i++) if (c.alive[i]) { if (c.species[i] === HUMAN) stepHuman(ctx, i); else stepCreature(ctx, i); }
       syncCarried(ctx);
+      visitTick(ctx);
       if (ctx.tick % 96 === 0) outbreakCheck(ctx);
       if (ctx.tick % 48 === 0) { immigrationCheck(ctx); this.history.record(ctx.tick, ctx.pop); }
     }
@@ -86,9 +88,9 @@ export class Sim {
   stateHash(): number {
     const ctx = this.ctx, c = ctx.c; let h = 2166136261 >>> 0;
     const mix = (v: number) => { h = Math.imul(h ^ (v | 0), 16777619) >>> 0; };
-    mix(ctx.tick); mix(c.count);
+    mix(ctx.tick); mix(c.count); mix(ctx.nextVisit);
     for (let i = 0; i < c.high; i++) if (c.alive[i]) {
-      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]); mix(c.anchorAt[i]); mix(Math.round(c.wary[i] * 1000)); mix(Math.round(c.coverLove[i] * 1000)); mix(Math.round(c.fat[i] * 1000)); mix(Math.round(c.homeX[i] * 10));
+      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]); mix(c.anchorAt[i]); mix(c.leaveAt[i]); mix(Math.round(c.wary[i] * 1000)); mix(Math.round(c.coverLove[i] * 1000)); mix(Math.round(c.fat[i] * 1000)); mix(Math.round(c.homeX[i] * 10));
     }
     const p = ctx.world.plant; for (let i = 0; i < p.length; i += 7) mix(Math.round(p[i] * 10000));
     const hu = ctx.humans;
@@ -151,7 +153,7 @@ export class Sim {
     if ((cmd.type === 'spawn' || cmd.type === 'cull') && !(Number.isInteger(cmd.species) && cmd.species >= 0 && cmd.species < SPECIES.length)) return; // ignore bad species ids
     if (cmd.type === 'spawn') cmd = { ...cmd, n: Math.max(0, Math.min(2000, Math.floor(Number.isFinite(cmd.n) ? cmd.n : 0))) };
     if (cmd.type === 'spawn' && cmd.species === HUMAN) return; // people arrive as a band, with their families and camp
-    if (cmd.type === 'spawn') for (let k = 0; k < cmd.n; k++) spawnCreature(ctx, cmd.species, cmd.x + ctx.rng.gauss() * 1.5, cmd.y + ctx.rng.gauss() * 1.5);
+    if (cmd.type === 'spawn') for (let k = 0; k < cmd.n; k++) { const i = spawnCreature(ctx, cmd.species, cmd.x + ctx.rng.gauss() * 1.5, cmd.y + ctx.rng.gauss() * 1.5); if (i >= 0 && cmd.species === LION) ctx.c.leaveAt[i] = ctx.tick + 24 * 20; }
     else if (cmd.type === 'cull') { const c = ctx.c; for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === cmd.species) die(ctx, i, CAUSE_OTHER); }
   }
 }

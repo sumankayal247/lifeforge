@@ -156,7 +156,7 @@ export function foundBand(ctx: SimContext, rng: Rng): void {
   if (bx < 0) return;
   const k = foundCamp(ctx, bx, by);
   if (k < 0) return;
-  ctx.camps.store[k] = 40; ctx.camps.hut[k] = 0.35;
+  ctx.camps.store[k] = 20; ctx.camps.hut[k] = 0.35;
   const h = ctx.humans, c = ctx.c;
   const at = (age: number, sex: number) => {
     let x = bx, y = by;
@@ -166,26 +166,30 @@ export function foundBand(ctx: SimContext, rng: Rng): void {
     }
     return spawnHuman(ctx, x, y, age * Y, sex, k);
   };
-  for (let couple = 0; couple < 8; couple++) {
-    const mumAge = 19 + rng.next() * 22, f = at(mumAge, 0), m = at(mumAge + 2 + rng.next() * 6, 1);
+  // about twenty people in five or so households: 3 under five, 5 children, 8 working-age adults, an older couple and two elders
+  const families: { mum: number; kids: number[]; expecting: boolean }[] = [
+    { mum: 20, kids: [1], expecting: false },
+    { mum: 26, kids: [3, 6], expecting: false },
+    { mum: 31, kids: [8, 11], expecting: true },
+    { mum: 38, kids: [4, 9, 13], expecting: true },
+    { mum: 50, kids: [], expecting: false },
+  ];
+  for (const fam of families) {
+    const f = at(fam.mum + rng.next() * 0.8, 0), m = at(fam.mum + 3 + rng.next() * 0.8, 1);
     if (f < 0 || m < 0) return;
     pairUp(ctx, f, m);
-    const kids = Math.min(3, Math.floor((mumAge - 17) / 4));
-    let youngest = 99;
-    for (let n = 0; n < kids; n++) {
-      const age = Math.max(0.4, mumAge - 19 - n * 3.6 - rng.next() * 2);
-      const kid = at(age, rng.next() < 0.5 ? 0 : 1);
+    for (const base of fam.kids) {
+      const age = base + rng.next() * 0.8, kid = at(age, rng.next() < 0.5 ? 0 : 1);
       if (kid < 0) return;
       h.kin[kid * 6] = c.id[f]; h.kin[kid * 6 + 1] = c.id[m];
-      if (age < youngest) { youngest = age; if (age < NURSING / Y) { h.nurseSlot[f] = kid; h.nurseId[f] = c.id[kid]; h.nurseUntil[f] = Math.round((NURSING / Y - age) * Y); } }
+      if (age < NURSING / Y) { h.nurseSlot[f] = kid; h.nurseId[f] = c.id[kid]; h.nurseUntil[f] = Math.round((NURSING / Y - age) * Y); }
     }
-    if (couple < 3 && h.nurseId[f] === 0) {
+    if (fam.expecting && h.nurseId[f] === 0) {
       c.gest[f] = rng.range(0.05, 0.6) * Y; c.mate[f] = c.id[m]; c.setFlag(f, FLAG_PREGNANT, true);
       c.sire.set(c.genes.subarray(m * G2, m * G2 + G2), f * G2);
     }
   }
-  for (let e = 0; e < 3; e++) at(52 + rng.next() * 12, e & 1);
-  for (let s = 0; s < 4; s++) at(15 + rng.next() * 4, s & 1);
+  at(63 + rng.next() * 3, 0); at(66 + rng.next() * 3, 1);
 }
 
 function pairUp(ctx: SimContext, a: number, b: number): void {

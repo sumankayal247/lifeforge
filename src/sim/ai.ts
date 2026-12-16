@@ -5,6 +5,7 @@ import { raiseAlarm, takeAlarm, herdPull, isHidden, FLIGHT_DISTANCE } from './so
 import { nearestBody } from './bodies';
 import { unstick } from './pathing';
 import { isActiveHour } from './rhythm';
+import { leaving } from './visitors';
 import { forgetting, falseAlarm } from './learning';
 import { vision } from './environment';
 
@@ -211,7 +212,7 @@ export function decide(i: number, ctx: SimContext): Action {
   }
   // Mate
   const inSeason = inBreedingWindow(sp.breeding, seasonPhase(ctx.tick));
-  if (inSeason && adult && c.health[i] > 0.7 && c.energy[i] > 0.45 && c.water[i] > 0.4 && c.gest[i] === 0 && c.age[i] < sp.maxAge * 0.85) {
+  if (inSeason && c.species[i] !== 2 && adult && c.health[i] > 0.7 && c.energy[i] > 0.45 && c.water[i] > 0.4 && c.gest[i] === 0 && c.age[i] < sp.maxAge * 0.85) {
     const n = ctx.hash.query(c.x[i], c.y[i], sense * 3.5, ctx.scratch); let bj = -1, bd = Infinity; // mates are found by calls and scent over long range
     for (let k = 0; k < n; k++) {
       const j = ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.sex[j] === c.sex[i] || c.age[j] < sp.adultAge || c.gest[j] !== 0) continue;
@@ -265,7 +266,8 @@ export function stepCreature(ctx: SimContext, i: number): void {
     const rg = sp.baseSense * senseMult(c, i) * 0.8 * vision(c.species[i], ctx.tick) * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)) * (0.6 + 0.4 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)));
     if (predatorBlockNear(ctx, i, rg) && nearestOf(ctx, i, sp.flees, rg) >= 0) need = true;
   }
-  if (isHidden(ctx, i)) { // newborns lie still; freezing is their whole defence
+  if (leaving(ctx, i)) return;
+  if (isHidden(ctx, i) && c.species[i] !== 2) { // newborns lie still; freezing is their whole defence
     c.action[i] = Action.Rest; c.vx[i] = 0; c.vy[i] = 0; c.alarmDue[i] = 0;
     c.water[i] = Math.max(c.water[i], 0.6); // milk
     metabolize(ctx, i);
