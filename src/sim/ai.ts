@@ -141,7 +141,7 @@ export function decide(i: number, ctx: SimContext): Action {
   // Drink
   if (thirst > 0.25) {
     const wt = findWater(ctx, i, sense); const mem = ctx.mem.recall(i, MEM_WATER);
-    const u = 1.9 * Math.pow(thirst, 1.2);
+    const u = 1.9 * Math.pow(thirst, 1.2) + (thirst > 0.75 ? 4 : 0); // badly parched: water comes before any meal
     if (wt) consider(Action.Drink, u, wt.x, wt.y);
     else if (mem) consider(Action.Drink, u * 0.9, mem.x, mem.y);
     else { const sc = moistureScent(ctx, i, sense); consider(Action.Drink, u * 0.8, sc.x, sc.y); }
@@ -234,7 +234,7 @@ export function decide(i: number, ctx: SimContext): Action {
   if (ctx.tick < c.dispUntil[i] && c.energy[i] > 0.3 && c.water[i] > 0.3 && Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 1.5) consider(Action.Wander, 0.95, c.tx[i], c.ty[i]);
   // Rest when comfortable (and at night)
   if (hunger < 0.4 && thirst < 0.4) consider(Action.Rest, isNight ? 0.42 : 0.16 + 0.1 * (1 - social) * 0, c.x[i], c.y[i]);
-  if (best === Action.Stalk && c.action[i] !== Action.Stalk) c.pause[i] = 0; // a new stalk starts its clock
+  if ((best === Action.Stalk || best === Action.Watch) && c.action[i] !== best) c.pause[i] = 0; // a new stalk or stare starts its clock
   c.action[i] = best; c.tx[i] = tx; c.ty[i] = ty;
   if (tSlot >= 0) { c.targetSlot[i] = tSlot; c.targetId[i] = c.id[tSlot]; }
   const fast = best === Action.Flee || best === Action.Hunt || best === Action.Stalk;

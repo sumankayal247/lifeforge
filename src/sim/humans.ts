@@ -181,7 +181,7 @@ export function foundBand(ctx: SimContext, rng: Rng): void {
     }
     if (couple < 3 && h.nurseId[f] === 0) {
       c.gest[f] = rng.range(0.05, 0.6) * Y; c.mate[f] = c.id[m]; c.setFlag(f, FLAG_PREGNANT, true);
-      c.sire.copyWithin(f * G2, m * G2, m * G2 + G2);
+      c.sire.set(c.genes.subarray(m * G2, m * G2 + G2), f * G2);
     }
   }
   for (let e = 0; e < 3; e++) at(52 + rng.next() * 12, e & 1);
@@ -232,7 +232,7 @@ export function conceive(ctx: SimContext, a: number, b: number): boolean {
   if (ctx.rng.next() > 0.2 * fertilityMult(c, f)) return false;
   c.gest[f] = 0.75 * Y * (0.96 + 0.08 * ctx.rng.next()); // ~9 months
   c.mate[f] = c.id[m]; c.setFlag(f, FLAG_PREGNANT, true);
-  c.sire.copyWithin(f * G2, m * G2, m * G2 + G2);
+  c.sire.set(c.genes.subarray(m * G2, m * G2 + G2), f * G2);
   h.sireKin[f * 2] = h.kin[m * 6]; h.sireKin[f * 2 + 1] = h.kin[m * 6 + 1];
   return true;
 }
@@ -498,7 +498,7 @@ export function actHuman(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Drink:
-      if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.12); ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = c.vy[i] = 0; }
+      if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.12); if (c.water[i] >= 1) c.nextDecide[i] = ctx.tick; ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = c.vy[i] = 0; }
       else move(ctx, i, c.tx[i], c.ty[i], 0.9);
       break;
     case Action.Graze: {

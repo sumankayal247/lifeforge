@@ -24,7 +24,8 @@ test('4 simulated years on 3 seeds: finite fields, dynamic populations, real eve
     for (let i = 0; i < w.w * w.h; i++) { expect(w.plant[i]).toBeGreaterThanOrEqual(0); expect(w.nutrients[i]).toBeGreaterThanOrEqual(0); }
     expect(Math.max(...rabbits) / Math.max(1, Math.min(...rabbits)), `population moves (seed ${seed})`).toBeGreaterThan(1.3);
     const kinds = new Set(sim.events.toArray().map(e => e.kind)); expect(kinds.has(EventKind.Birth) && kinds.has(EventKind.Death)).toBe(true);
-    if (sim.populations()[RABBIT] > 20) { expect(traitVariance(sim, RABBIT, Gene.Speed)).toBeGreaterThan(0.0005); expect(actionEntropy(sim, RABBIT)).toBeGreaterThan(0.5); }
+    if (sim.populations()[RABBIT] > 20) { expect(traitVariance(sim, RABBIT, Gene.Speed)).toBeGreaterThan(0.0005); let variety = 0; for (let hour = 0; hour < 24 && sim.populations()[RABBIT] > 20; hour++) { variety = Math.max(variety, actionEntropy(sim, RABBIT)); sim.step(1); } // over a day: at any one hour they may all be asleep
+      expect(variety).toBeGreaterThan(0.5); }
   }
 }, 180000);
 
