@@ -19,7 +19,7 @@ export function traitVariance(sim: Sim, species: number, g: Gene): number {
 }
 /** Shannon entropy (bits) of what members of a species are doing right now. */
 export function actionEntropy(sim: Sim, species: number): number {
-  const c = sim.creatures; const n = new Array<number>(10).fill(0); let t = 0;
+  const c = sim.creatures; const n = new Array<number>(16).fill(0); let t = 0;
   for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === species) { n[c.action[i]]++; t++; }
   if (!t) return 0; return -n.filter(v => v > 0).reduce((a, v) => a + (v / t) * Math.log2(v / t), 0);
 }

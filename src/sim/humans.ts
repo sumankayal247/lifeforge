@@ -16,6 +16,7 @@ import { die, metabolize, diseaseStep, cellOf, CAUSE_DISEASE, CAUSE_PREDATION } 
 import { findWater, moistureScent } from './ai';
 import { FLAG_PREGNANT, FLAG_INFECTED } from './creatures';
 import { MEM_WATER } from './memory';
+import { raiseAlarm, takeAlarm } from './social';
 
 const G2 = GENE_COUNT * 2;
 export const CARRY_MAX = 0.6;
@@ -29,12 +30,14 @@ export const TRAIT_NAMES = ['curiosity', 'caution', 'generosity', 'industry', 's
 
 export enum Reason {
   Idle, Flee, Thirsty, EatPack, EatStore, GoEat, Mother, HaulFull, Court, Night, Hunt, Gather, Build, Explore, Starving,
+  Talk, Defend, Rescue,
 }
 export const REASONS = [
   'taking it easy', 'running from a lion', 'thirsty, going to water', 'hungry, eating what they carry', 'hungry, eating from the camp store',
   'hungry, walking home to eat', 'too young to be alone, staying by their mother', 'pack is full, carrying food home', 'looking for their partner',
   'settling down for the night', 'the camp needs meat, stalking prey', 'the camp needs food, gathering', 'working on the shelters',
   'curious, looking around', 'hungry and the store is empty, searching for food',
+  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family',
 ];
 
 export class Humans {
@@ -298,7 +301,13 @@ export function decideHuman(ctx: SimContext, i: number): Action {
   };
 
   const lion = findNear(ctx, i, sense * (0.6 + 0.7 * caution), j => c.species[j] === LION);
-  if (lion >= 0 && !groupDefended(ctx, i)) {
+  if (lion >= 0) {
+    if (ctx.tick >= c.alarmCool[i]) raiseAlarm(ctx, i, c.x[lion], c.y[lion], 1); // shout
+    const prey = c.action[lion] === Action.Hunt ? c.resolve(c.targetSlot[lion], c.targetId[lion]) : -1;
+    const kinInDanger = prey >= 0 && prey !== i && c.species[prey] === HUMAN && areKin(ctx, i, prey);
+    const fit = years >= 15 && years < 60 && c.health[i] > 0.5;
+    if (fit && kinInDanger) return go(Action.Defend, Reason.Rescue, c.x[lion], c.y[lion], lion, 3);
+    if (fit && groupDefended(ctx, i)) return go(Action.Defend, Reason.Defend, c.x[lion], c.y[lion], lion, 3);
     const t = h.traits[i * 5 + Trait.Caution];
     h.traits[i * 5 + Trait.Caution] = Math.min(255, t + 1); // frights make people more careful
     return go(Action.Flee, Reason.Flee, c.x[lion], c.y[lion], lion, 3);
@@ -324,6 +333,14 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     if (mate >= 0 && c.gest[mate] === 0 && ctx.rng.next() < 0.12) return go(Action.Mate, Reason.Court, c.x[mate], c.y[mate], mate, 20);
   }
   const clock = (ctx.tick % 24) / 24, night = clock < 0.2 || clock > 0.88;
+  // talk: a little during the day, a lot in the evening by the fire (Wiessner 2014)
+  if (years >= 7 && c.energy[i] > 0.45 && toCamp < 12) {
+    const evening = clock > 0.78 && clock < 0.97, keen = 0.3 + h.traits[i * 5 + Trait.Sociability] / 255;
+    if (ctx.rng.next() < (evening ? 0.55 : night ? 0.04 : 0.04) * keen) {
+      const friend = findNear(ctx, i, 6, j => c.species[j] === HUMAN && c.age[j] >= 7 * Y && c.action[j] !== Action.Flee && c.action[j] !== Action.Defend);
+      if (friend >= 0) return go(Action.Talk, Reason.Talk, c.x[friend], c.y[friend], friend, 5);
+    }
+  }
   if (night && c.energy[i] > 0.3) return toCamp > 5 && camp >= 0 ? go(Action.Haul, Reason.Night, cx, cy) : go(Action.Rest, Reason.Night, cx, cy);
 
   const people = camp >= 0 ? Math.max(1, ctx.camps.residents[camp]) : 1;
@@ -366,8 +383,21 @@ export function actHuman(ctx: SimContext, i: number): void {
   updateStamina(ctx, i, a === Action.Flee || (a === Action.Hunt && slot >= 0));
   switch (a) {
     case Action.Flee:
-      if (slot >= 0) move(ctx, i, c.x[slot], c.y[slot], 1.35, true); else c.nextDecide[i] = ctx.tick;
+      move(ctx, i, slot >= 0 ? c.x[slot] : c.tx[i], slot >= 0 ? c.y[slot] : c.ty[i], 1.35, true);
       break;
+    case Action.Defend:
+      // close up to spear range and hold there, shouting
+      if (slot < 0) { c.nextDecide[i] = ctx.tick; c.vx[i] = c.vy[i] = 0; }
+      else if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) > 3) move(ctx, i, c.x[slot], c.y[slot], 0.9);
+      else { c.vx[i] = c.vy[i] = 0; c.heading[i] = Math.atan2(c.y[slot] - c.y[i], c.x[slot] - c.x[i]); c.nextDecide[slot] = Math.min(c.nextDecide[slot], ctx.tick + 1); }
+      break;
+    case Action.Talk: {
+      if (slot < 0) { c.nextDecide[i] = ctx.tick; c.vx[i] = c.vy[i] = 0; break; }
+      if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) > 1.6) { move(ctx, i, c.x[slot], c.y[slot], 0.5); break; }
+      c.vx[i] = c.vy[i] = 0; c.heading[i] = c.x[slot] < c.x[i] ? Math.PI : 0;
+      ctx.mem.share(i, slot, 0.8); ctx.mem.share(slot, i, 0.8); // news travels both ways
+      break;
+    }
     case Action.Drink:
       if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.12); ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = c.vy[i] = 0; }
       else move(ctx, i, c.tx[i], c.ty[i], 0.9);
@@ -441,7 +471,14 @@ export function actHuman(ctx: SimContext, i: number): void {
 /** One tick for one person. */
 export function stepHuman(ctx: SimContext, i: number): void {
   const c = ctx.c;
-  if (ctx.tick >= c.nextDecide[i]) decideHuman(ctx, i);
+  if (takeAlarm(ctx, i) && c.action[i] !== Action.Flee && c.action[i] !== Action.Defend) {
+    // heard a shout: look up now, and if the lion is not in sight yet, head for it or away from it
+    if (decideHuman(ctx, i) !== Action.Flee && c.action[i] !== Action.Defend) {
+      const grown = c.age[i] >= 15 * Y;
+      c.action[i] = grown ? Action.Wander : Action.Flee; c.targetSlot[i] = -1; c.targetId[i] = 0;
+      c.tx[i] = c.alarmX[i]; c.ty[i] = c.alarmY[i]; c.nextDecide[i] = ctx.tick + 3;
+    }
+  } else if (ctx.tick >= c.nextDecide[i]) decideHuman(ctx, i);
   actHuman(ctx, i);
   if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   if (c.age[i] < 3 * Y) { // nursed and fed by the mother, or by the camp if she is gone

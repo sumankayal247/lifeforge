@@ -104,7 +104,7 @@ export class Renderer {
       const ageShare = data[o + 7] / (def.adultAge / def.maxAge), young = ageShare < 1;
       const anim: Anim = e.moving ? (act === Action.Flee || act === Action.Hunt ? 'run' : 'walk')
         : act === Action.Rest ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build ? 'eat' : 'stand';
-      const tool = sp !== HUMAN ? 0 : act === Action.Hunt ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
+      const tool = sp !== HUMAN ? 0 : act === Action.Hunt || act === Action.Defend ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
       const frames = FRAMES[anim], cycle = anim === 'walk' || anim === 'run' ? e.look.phase : t * RATE[anim] + id * 0.618;
       const frame = Math.floor(cycle * frames) % frames;
       const size = SPRITE_CELLS[sp] * cam.zoom * (young ? 0.5 + 0.35 * ageShare : 1), k = size / BOX;
@@ -115,12 +115,21 @@ export class Renderer {
         g.drawImage(img, -MID * k, -GROUND * k, size, size);
         g.setTransform(1, 0, 0, 1, 0, 0);
       } else g.drawImage(img, e.x - MID * k, e.y - GROUND * k, size, size);
+      if (act === Action.Talk && (t * 0.45 + id * 0.37) % 2 < 1.2) this.bubble(e.x + size * 0.13 * e.look.face, e.y - size * 0.72, size * 0.11, '…');
+      else if ((act === Action.Flee || act === Action.Defend || act === Action.Watch) && size > 45) this.bubble(e.x, e.y - size * (sp === HUMAN ? 0.78 : 0.62), size * 0.075, act === Action.Watch ? '?' : '!');
       if (raw & 8) { g.strokeStyle = 'rgba(155,227,106,.85)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(e.x, e.y, size * 0.28, size * 0.08, 0, 0, 7); g.stroke(); }
       if (raw & 2) { g.fillStyle = '#e04646'; g.beginPath(); g.arc(e.x, e.y - size * 0.7, Math.max(1.5, size * 0.022), 0, 7); g.fill(); }
     }
     if (this.frameNo % 90 === 0) for (const [id, L] of this.looks) if (this.frameNo - L.seen > 90) this.looks.delete(id);
     this.weather(snap, cam);
     this.frameMs = performance.now() - t0;
+  }
+  private bubble(x: number, y: number, r: number, text: string): void {
+    const g = this.g;
+    g.fillStyle = 'rgba(255,255,255,.93)'; g.beginPath(); g.ellipse(x, y, r * 1.35, r, 0, 0, 7); g.fill();
+    g.beginPath(); g.moveTo(x - r * 0.3, y + r * 0.8); g.lineTo(x, y + r * 1.55); g.lineTo(x + r * 0.4, y + r * 0.8); g.fill();
+    g.fillStyle = text === '!' ? '#c22' : '#333'; g.font = `bold ${Math.round(r * 1.5)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, x, y - (text === '…' ? r * 0.3 : 0));
   }
   /** shelters, campfires and gardens; abandoned camps stay as grey ruins until they rot */
   private drawCamps(snap: Snapshot, cam: Camera, t: number): void {
