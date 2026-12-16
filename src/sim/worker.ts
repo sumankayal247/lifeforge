@@ -15,7 +15,7 @@ function sendInit() {
   post({ type: 'init', w: w.w, h: w.h, elevation: w.elevation.slice(), water: w.water.slice(), seed: sim.seed });
   sendFields();
 }
-function sendFields() { if (!sim) return; post({ type: 'fields', plant: sim.world.plant.slice(), fertility: sim.world.fertility.slice() }); }
+function sendFields() { if (!sim) return; post({ type: 'fields', plant: sim.world.plant.slice(), fertility: sim.world.fertility.slice(), flora: sim.floraView() }); }
 function sendSnap() {
   if (!sim) return; const buf = pool.pop(); if (!buf) return;
   const snap = sim.snapshot(buf); snap.achievedSpeed = achieved;

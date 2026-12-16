@@ -3,12 +3,13 @@ import { World } from '../sim/world';
 import { SimEvent } from '../sim/events';
 import { BODY_FIELDS } from '../sim/bodies';
 import { markSalt, seaLevelOf } from '../sim/environment';
+import { FLORA_FIELDS, reindex, initFlora } from '../sim/flora';
 import { SPECIES } from '../sim/species';
 import { HUMAN_FIELDS, CAMP_FIELDS, initForage } from '../sim/humans';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
-const VERSION = 8; // 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat
+const VERSION = 9; // 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
 const CREATURE_FIELDS_V8 = ['fat'] as const;
 const CREATURE_FIELDS_V7 = ['homeX', 'homeY'] as const;
 const CREATURE_FIELDS_V6 = ['bodySlot', 'bodyId'] as const;
@@ -34,6 +35,7 @@ export function serialize(sim: Sim): ArrayBuffer {
   for (const f of BODY_FIELDS) blobs.push({ name: 'b.' + f, arr: ctx.bodies[f] });
   for (const f of CREATURE_FIELDS_V7) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of CREATURE_FIELDS_V8) blobs.push({ name: 'c.' + f, arr: c[f] });
+  for (const f of FLORA_FIELDS) blobs.push({ name: 'f.' + f, arr: ctx.flora[f] });
   for (const f of WORLD_FIELDS_V3) blobs.push({ name: 'w.' + f, arr: w[f] });
   for (const f of HUMAN_FIELDS) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
   for (const f of CAMP_FIELDS) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
@@ -90,6 +92,12 @@ export function deserialize(buf: ArrayBuffer): Sim {
     for (const f of CAMP_FIELDS) fill('k.' + f, ctx.camps[f]);
   } else initForage(world, h.seed);
   markSalt(world, seaLevelOf(world)); ctx.seed = h.seed;
+  if (ver >= 9) {
+    for (const f of FLORA_FIELDS) { const a = need('f.' + f), dst = ctx.flora[f]; if (a.length !== dst.length) throw new SaveError('Tree data size does not match.'); dst.set(a as any); }
+    const fl = ctx.flora;
+    for (let s = 0; s < fl.meta[1]; s++) if (fl.id[s] && !(fl.cell[s] >= 0 && fl.cell[s] < h.w * h.h)) throw new SaveError('The save has a tree outside the map.');
+    reindex(fl, world);
+  } else initFlora(ctx.flora, world, h.seed); // worlds from before there were trees get their woods now
   if (ver >= 8) for (const f of CREATURE_FIELDS_V8) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 7) for (const f of CREATURE_FIELDS_V7) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 5) for (const f of CREATURE_FIELDS_V5) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
