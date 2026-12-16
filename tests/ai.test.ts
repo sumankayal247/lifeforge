@@ -12,7 +12,7 @@ function arena(opts: { plant?: number; waterBelowX?: number } = {}): SimContext 
   const w = new World(48, 48);
   w.fertility.fill(0.6); w.soil.fill(0.6); w.moisture.fill(0.6); w.temperature.fill(0.6); w.plant.fill(opts.plant ?? 0.5); w.nutrients.fill(0.3);
   if (opts.waterBelowX) for (let y = 0; y < 48; y++) for (let x = 0; x < opts.waterBelowX; x++) { w.water[y * 48 + x] = 1; w.plant[y * 48 + x] = 0; }
-  const ctx = makeContext(w, 500, new Rng(1)); ctx.tick = 100;
+  const ctx = makeContext(w, 500, new Rng(1)); ctx.tick = 108;
   return ctx;
 }
 function put(ctx: SimContext, sp: number, x: number, y: number, o: { energy?: number; water?: number; genes?: Partial<Record<Gene, number>> } = {}) {
@@ -36,7 +36,7 @@ test('a lion in sense range makes a fed rabbit flee instead of graze', () => {
   rebuild(ctx); expect(decide(r, ctx)).toBe(Action.Flee);
 });
 test('a bold lion hunts at lower hunger than a timid one (same inputs)', () => {
-  const mk = (bold: number) => { const ctx = arena(); const l = put(ctx, LION, 24, 24, { energy: 0.55, genes: { [Gene.Boldness]: bold } }); put(ctx, DEER, 29, 24); rebuild(ctx); return decide(l, ctx); };
+  const mk = (bold: number) => { const ctx = arena(); ctx.tick = 96; /* midnight: lions are night hunters */ const l = put(ctx, LION, 24, 24, { energy: 0.55, genes: { [Gene.Boldness]: bold } }); put(ctx, DEER, 29, 24); rebuild(ctx); return decide(l, ctx); };
   expect([Action.Hunt, Action.Stalk]).toContain(mk(255));
   expect([Action.Hunt, Action.Stalk]).not.toContain(mk(0));
 });

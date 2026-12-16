@@ -3,6 +3,7 @@ import { SPECIES, HUMAN, inBreedingWindow } from './species';
 import { groupDefended } from './humans';
 import { raiseAlarm, takeAlarm, herdPull, isHidden, FLIGHT_DISTANCE } from './social';
 import { nearestBody } from './bodies';
+import { vision, isDark } from './environment';
 
 /** How close (in cells) a hunter must creep before it rushes: lions charge from a few tens of metres (Schaller 1972), foxes pounce from closer. */
 export const RUSH = [0, 0, 3.2, 2.2, 0];
@@ -23,7 +24,7 @@ export function detectionRange(ctx: SimContext, pred: number, prey: number): num
   const c = ctx.c, w = ctx.world;
   const base = SPECIES[c.species[pred]].baseSense * senseMult(c, pred);
   const cover = Math.min(1, w.plant[w.idx(Math.floor(w.clampX(c.x[prey])), Math.floor(w.clampY(c.y[prey])))] / 0.6);
-  return base * (1 - 0.5 * cover);
+  return base * (1 - 0.5 * cover) * vision(c.species[pred], ctx.tick);
 }
 function nearestOf(ctx: SimContext, i: number, kinds: number[], range: number, pred = false): number {
   const c = ctx.c; const n = ctx.hash.query(c.x[i], c.y[i], range, ctx.scratch);
@@ -59,7 +60,8 @@ export function findWater(ctx: SimContext, i: number, sense: number): { x: numbe
   for (let r = 1.5; r <= sense; r += 1.5) for (let k = 0; k < RING_ANGLES; k++) {
     const x = c.x[i] + COS[k] * r, y = c.y[i] + SIN[k] * r;
     if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
-    if (w.water[w.idx(Math.floor(x), Math.floor(y))] > 0.5) return { x, y };
+    const cell = w.idx(Math.floor(x), Math.floor(y));
+    if (w.water[cell] > 0.5 && !w.salt[cell]) return { x, y };
   }
   return null;
 }
@@ -70,7 +72,7 @@ export function moistureScent(ctx: SimContext, i: number, sense: number): { x: n
   for (let r = 5; r <= sense * 3; r += 5) for (let k = 0; k < RING_ANGLES; k++) {
     const x = c.x[i] + Math.cos(k * 0.785 + rot) * r, y = c.y[i] + Math.sin(k * 0.785 + rot) * r;
     if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
-    const j = w.idx(Math.floor(x), Math.floor(y)); const v = (w.water[j] > 0.5 ? 1.2 : w.moisture[j]) - 0.004 * r;
+    const j = w.idx(Math.floor(x), Math.floor(y)); const v = (w.water[j] > 0.5 ? (w.salt[j] ? 0 : 1.2) : w.moisture[j]) - 0.004 * r;
     if (v > best) { best = v; bx = x; by = y; }
   }
   return { x: bx, y: by };
@@ -93,9 +95,10 @@ export function decide(i: number, ctx: SimContext): Action {
 
   // Flee: predators in perception range. Boldness blunts fear; vigilance extends detection.
   if (sp.flees.length) {
-    const t = nearestOf(ctx, i, sp.flees, sense * (1 + 0.4 * vig) * naive);
+    const range = sense * (1 + 0.4 * vig) * naive * vision(c.species[i], ctx.tick);
+    const t = nearestOf(ctx, i, sp.flees, range);
     if (t >= 0) {
-      const d = Math.hypot(c.x[t] - c.x[i], c.y[t] - c.y[i]), range = sense * (1 + 0.4 * vig) * naive;
+      const d = Math.hypot(c.x[t] - c.x[i], c.y[t] - c.y[i]);
       const fear = 1 - d / range;
       // a predator that is only walking about is watched; one that is rushing, or too close, is fled from
       // a creeping stalker is much harder to notice
@@ -148,8 +151,10 @@ export function decide(i: number, ctx: SimContext): Action {
       for (let k = 0; k < nm; k++) { const m = ctx.scratch2[k]; if (c.alive[m] && c.id[m] === c.parentIdA[i]) { consider(Action.Wander, 0.5, c.x[m], c.y[m]); break; } }
     }
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
-    const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5);
-    if (((eff > 0 && c.energy[i] < 0.8) || c.energy[i] < 0.92) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
+    // lions and foxes are night hunters: by day only real hunger gets them up
+    const shift = isDark(ctx.tick) ? 0.12 : c.energy[i] > 0.35 ? -0.4 : 0;
+    const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5) + shift;
+    if (((eff > 0 && c.energy[i] < 0.8) || (c.energy[i] < 0.92 && (isDark(ctx.tick) || c.energy[i] <= 0.35))) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
       const kinds = hunger > 0.65 ? sp.hunts : sp.hunts.filter(k => SPECIES[k].mass >= 0.12 * sp.mass); // prey much smaller than the hunter is not worth a chase unless starving (lions skip rabbits, foxes take them)
       // meat already on the ground beats a hunt: both lions and foxes scavenge
       const meal = nearestBody(ctx, c.x[i], c.y[i], sense * 1.5, b => ctx.bodies.meat[b] > 0.03 && ctx.bodies.species[b] !== c.species[i] && ctx.bodies.species[b] !== HUMAN);
@@ -234,7 +239,7 @@ export function stepCreature(ctx: SimContext, i: number): void {
   // cheap threat scan for prey every 4 ticks (event: predator appeared)
   if (!need && SPECIES[c.species[i]].flees.length && a !== Action.Flee && ((ctx.tick + c.id[i]) & 3) === 0) {
     const sp = SPECIES[c.species[i]];
-    const rg = sp.baseSense * senseMult(c, i) * 0.8 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)) * (0.6 + 0.4 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)));
+    const rg = sp.baseSense * senseMult(c, i) * 0.8 * vision(c.species[i], ctx.tick) * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)) * (0.6 + 0.4 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)));
     if (predatorBlockNear(ctx, i, rg) && nearestOf(ctx, i, sp.flees, rg) >= 0) need = true;
   }
   if (isHidden(ctx, i)) { // newborns lie still; freezing is their whole defence

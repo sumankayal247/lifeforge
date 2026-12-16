@@ -2,12 +2,14 @@ import { Sim } from '../sim/sim';
 import { World } from '../sim/world';
 import { SimEvent } from '../sim/events';
 import { BODY_FIELDS } from '../sim/bodies';
+import { markSalt, seaLevelOf } from '../sim/environment';
 import { SPECIES } from '../sim/species';
 import { HUMAN_FIELDS, CAMP_FIELDS, initForage } from '../sim/humans';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
-const VERSION = 7; // 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers
+const VERSION = 8; // 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat
+const CREATURE_FIELDS_V8 = ['fat'] as const;
 const CREATURE_FIELDS_V7 = ['homeX', 'homeY'] as const;
 const CREATURE_FIELDS_V6 = ['bodySlot', 'bodyId'] as const;
 const CREATURE_FIELDS_V5 = ['alarmDue', 'alarmX', 'alarmY', 'alarmHops', 'alarmCool'] as const;
@@ -31,6 +33,7 @@ export function serialize(sim: Sim): ArrayBuffer {
   for (const f of CREATURE_FIELDS_V6) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of BODY_FIELDS) blobs.push({ name: 'b.' + f, arr: ctx.bodies[f] });
   for (const f of CREATURE_FIELDS_V7) blobs.push({ name: 'c.' + f, arr: c[f] });
+  for (const f of CREATURE_FIELDS_V8) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of WORLD_FIELDS_V3) blobs.push({ name: 'w.' + f, arr: w[f] });
   for (const f of HUMAN_FIELDS) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
   for (const f of CAMP_FIELDS) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
@@ -86,6 +89,8 @@ export function deserialize(buf: ArrayBuffer): Sim {
     if (ver >= 6) { for (const f of BODY_FIELDS) fill('b.' + f, ctx.bodies[f]); for (const f of CREATURE_FIELDS_V6) fill('c.' + f, c[f]); }
     for (const f of CAMP_FIELDS) fill('k.' + f, ctx.camps[f]);
   } else initForage(world, h.seed);
+  markSalt(world, seaLevelOf(world)); ctx.seed = h.seed;
+  if (ver >= 8) for (const f of CREATURE_FIELDS_V8) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 7) for (const f of CREATURE_FIELDS_V7) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 5) for (const f of CREATURE_FIELDS_V5) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 4) for (const f of CREATURE_FIELDS_V4) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }

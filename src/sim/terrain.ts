@@ -1,6 +1,7 @@
 import { fbm } from './noise';
 import { Rng } from './rng';
 import { World } from './world';
+import { markSalt } from './environment';
 
 /** Island-ish terrain, rivers traced downhill from high ground, moisture from water proximity. */
 export function generateTerrain(seed: number, w: number, h: number): World {
@@ -61,5 +62,6 @@ export function generateTerrain(seed: number, w: number, h: number): World {
     world.nutrients[i] = world.fertility[i] * 1.4;
     world.plant[i] = world.water[i] > 0.5 ? 0 : world.fertility[i] * (0.4 + 0.6 * world.moisture[i]) * 1.8 * 0.6;
   }
+  markSalt(world, sea);
   return world;
 }

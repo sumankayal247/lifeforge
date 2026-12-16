@@ -56,7 +56,8 @@ export class Renderer {
         g.drawImage(this.terrain.canvas as CanvasImageSource, x0, y0, x1 - x0, y1 - y0, a.x, a.y, (x1 - x0) * cam.zoom, (y1 - y0) * cam.zoom);
       }
     }
-    const data = this.cur ?? snap.data, n = this.cur ? this.curCount : snap.count; const vis = cam.visible(this.worldW, this.worldH);
+    // until a snapshot has been copied in there is nothing safe to draw: snap.data belongs to the worker again
+    const data = this.cur ?? new Float32Array(0), n = this.cur ? this.curCount : 0; const vis = cam.visible(this.worldW, this.worldH);
     const margin = cam.zoom >= 6 ? 4 : 2, t = performance.now() / 1000;
     this.atlas.newFrame();
     const near: { o: number; x: number; y: number; look: Look; moving: boolean; speed: number }[] = [];

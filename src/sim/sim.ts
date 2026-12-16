@@ -7,6 +7,7 @@ import { syncCarried } from './humans';
 import { initForage, growForage, foundBand, stepHuman, campTick, campOf, partnerOf, MAX_CAMPS, REASONS } from './humans';
 import { nameOf } from './names';
 import { ageBodies } from './bodies';
+import { wetness } from './environment';
 import { stepCreature } from './ai';
 import { outbreakCheck, immigrationCheck, die, CAUSE_OTHER } from './lifecycle';
 import { History } from './stats';
@@ -23,6 +24,7 @@ export class Sim {
     const w = opts.w ?? 256, h = opts.h ?? 256;
     const wd = world ?? generateTerrain(seed, w, h);
     this.ctx = makeContext(wd, opts.capacity ?? 20000, new Rng(seed).fork(2));
+    this.ctx.seed = seed;
     if (!world) {
       initForage(wd, seed);
       this.populate();
@@ -67,8 +69,8 @@ export class Sim {
       ctx.hash.rebuild(c);
       ctx.predGrid.fill(0);
       for (let i = 0; i < c.high; i++) if (c.alive[i] && SPECIES[c.species[i]].hunts.length > 0) ctx.predGrid[(Math.floor(c.y[i] / 8)) * ctx.predW + Math.floor(c.x[i] / 8)]++;
-      if (ctx.tick % PLANT_STRIDE === 0) { growPlants(ctx.world, ctx.tick); weather(ctx.world, ctx.tick); decayFields(ctx.world, PLANT_STRIDE); }
-      if (ctx.tick % (PLANT_STRIDE * 3) === 0) growForage(ctx.world, ctx.tick, PLANT_STRIDE * 3);
+      if (ctx.tick % PLANT_STRIDE === 0) { growPlants(ctx.world, ctx.tick, PLANT_STRIDE, wetness(ctx.seed, ctx.tick)); weather(ctx.world, ctx.tick); decayFields(ctx.world, PLANT_STRIDE); }
+      if (ctx.tick % (PLANT_STRIDE * 3) === 0) growForage(ctx.world, ctx.tick, PLANT_STRIDE * 3, wetness(ctx.seed, ctx.tick));
       if (ctx.tick % 120 === 0) campTick(ctx);
       if (ctx.tick % 24 === 0) ageBodies(ctx, 24);
       for (let i = 0; i < c.high; i++) if (c.alive[i]) { if (c.species[i] === HUMAN) stepHuman(ctx, i); else stepCreature(ctx, i); }
@@ -84,7 +86,7 @@ export class Sim {
     const mix = (v: number) => { h = Math.imul(h ^ (v | 0), 16777619) >>> 0; };
     mix(ctx.tick); mix(c.count);
     for (let i = 0; i < c.high; i++) if (c.alive[i]) {
-      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]); mix(Math.round(c.homeX[i] * 10));
+      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]); mix(Math.round(c.fat[i] * 1000)); mix(Math.round(c.homeX[i] * 10));
     }
     const p = ctx.world.plant; for (let i = 0; i < p.length; i += 7) mix(Math.round(p[i] * 10000));
     const hu = ctx.humans;
@@ -107,7 +109,7 @@ export class Sim {
     for (let s = 0; s < MAX_CAMPS; s++) if (kc.id[s]) camps.push(kc.x[s], kc.y[s], kc.hut[s], kc.residents[s], kc.garden[s]);
     const bodies: number[] = [], bs = ctx.bodies;
     for (let s = 0; s < bs.meta[1]; s++) if (bs.id[s]) bodies.push(bs.x[s], bs.y[s], bs.species[s], bs.full[s] > 0 ? bs.meat[s] / bs.full[s] : 0, bs.age[s], bs.buried[s]);
-    return { tick: ctx.tick, achievedSpeed: 0, data, camps, bodies, count: k / SNAP_STRIDE, populations: this.populations(), season: seasonPhase(ctx.tick), rain: rainfall(ctx.tick), dayFraction: (ctx.tick % TICKS_PER_DAY) / TICKS_PER_DAY };
+    return { tick: ctx.tick, achievedSpeed: 0, data, camps, bodies, count: k / SNAP_STRIDE, populations: this.populations(), season: seasonPhase(ctx.tick), rain: Math.max(0, (wetness(ctx.seed, ctx.tick) - 0.45) * 1.9), dayFraction: (ctx.tick % TICKS_PER_DAY) / TICKS_PER_DAY };
   }
 
   inspect(id: number): CreatureInfo | null {

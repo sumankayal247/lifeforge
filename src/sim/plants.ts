@@ -27,9 +27,9 @@ const GRAZE_DAMAGE = 0.9;    // fertility loss per unit of biomass removed under
 export function capacity(world: World, i: number): number { return 1.8 * world.fertility[i] * (0.4 + 0.6 * world.moisture[i]); }
 
 /** One slow-field step. Conserves plant + nutrients exactly (growth moves nutrients into plants, senescence moves back). */
-export function growPlants(world: World, tick: number, dt: number = PLANT_STRIDE): void {
+export function growPlants(world: World, tick: number, dt: number = PLANT_STRIDE, wet = 0.6): void {
   const { w, h, plant, nutrients, fertility, soil } = world;
-  const season = growthSeason(tick);
+  const season = growthSeason(tick) * (0.15 + 1.4 * wet); // rain decides how much grass there is
   const n = w * h;
   for (let i = 0; i < n; i++) {
     if (world.water[i] > 0.5) { plant[i] = 0; continue; }
