@@ -180,3 +180,21 @@ test('a moving camp leaves no ruin when camp slots are nearly used up', () => {
   expect(ctx.camps.y[k]).toBeGreaterThan(100);
   expect(used()).toBeLessThanOrEqual(before);
 });
+function huntRabbit(carry: number) {
+  const ctx = arena(); const k = foundCamp(ctx, 30, 30); const p = person(ctx, k, 30, 1);
+  const r = spawnCreature(ctx, RABBIT, 32, 30); ctx.c.age[r] = 2 * Y; ctx.hash.rebuild(ctx.c);
+  ctx.humans.carry[p] = carry; ctx.humans.skill[p] = 1;
+  ctx.c.action[p] = Action.Hunt; ctx.c.targetSlot[p] = r; ctx.c.targetId[p] = ctx.c.id[r];
+  for (let t = 0; t < 4000 && ctx.c.alive[r]; t++) { actHuman(ctx, p); ctx.tick++; }
+  expect(ctx.c.alive[r]).toBeFalsy();
+  let lying = 0; for (let b = 0; b < ctx.bodies.meta[1]; b++) if (ctx.bodies.id[b] && ctx.bodies.species[b] === RABBIT) lying++;
+  return { gained: ctx.humans.carry[p] - carry, lying };
+}
+test('a rabbit a person kills goes into their pack as about half a day of food', () => {
+  const { gained, lying } = huntRabbit(0);
+  expect(gained).toBeGreaterThan(0.02); expect(gained).toBeLessThan(0.04); expect(lying).toBe(0);
+});
+test('a person whose pack is full leaves the rabbit lying', () => {
+  const { gained, lying } = huntRabbit(0.6);
+  expect(gained).toBeCloseTo(0); expect(lying).toBe(1);
+});
