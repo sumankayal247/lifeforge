@@ -2,7 +2,7 @@ import { Camera } from './camera';
 import { TerrainCache } from './terrainCache';
 import { SpriteAtlas, Anim, FRAMES, RATE, BOX, GROUND, MID } from './sprites';
 import { SPECIES, HUMAN } from '../sim/species';
-import { Snapshot, SNAP_STRIDE } from '../sim/protocol';
+import { Snapshot, SNAP_STRIDE, CAMP_STRIDE } from '../sim/protocol';
 import { Action } from '../sim/actions';
 import { Seating, campClearing } from './seating';
 import { TreeAtlas, TREE_CELLS, TREE_BOX, TREE_GROUND, canopyAlpha } from './trees';
@@ -150,7 +150,7 @@ export class Renderer {
       const o = e.o, id = data[o], sp = data[o + 4], act = data[o + 5], raw = data[o + 6], def = SPECIES[sp];
       const ageShare = data[o + 7] / (def.adultAge / def.maxAge), young = ageShare < 1;
       const anim: Anim = e.moving ? (act === Action.Flee || act === Action.Hunt ? 'run' : 'walk')
-        : act === Action.Rest || act === Action.Mourn || act === Action.Carried ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build || act === Action.Feed || act === Action.Butcher ? 'eat' : 'stand';
+        : act === Action.Rest || act === Action.Mourn || act === Action.Carried ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build || act === Action.Feed || act === Action.Butcher || act === Action.Chop ? 'eat' : 'stand';
       const tool = sp !== HUMAN ? 0 : act === Action.Hunt || act === Action.Defend ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
       const frames = FRAMES[anim], cycle = anim === 'walk' || anim === 'run' ? e.look.phase : t * RATE[anim] + id * 0.618;
       const frame = Math.floor(cycle * frames) % frames;
@@ -167,6 +167,11 @@ export class Renderer {
       } else g.drawImage(img, e.x - MID * k, e.y - GROUND * k, size, size);
       if (act === Action.Talk && (t * 0.45 + id * 0.37) % 2 < 1.2) this.bubble(e.x + size * 0.13 * e.look.face, e.y - size * 0.72, size * 0.11, '…');
       else if ((act === Action.Flee || act === Action.Defend || act === Action.Watch) && size > 45) this.bubble(e.x, e.y - size * (sp === HUMAN ? 0.78 : 0.62), size * 0.075, act === Action.Watch ? '?' : '!');
+      if (raw & 256 && !carried) { // a bundle of sticks over the shoulder
+        g.strokeStyle = '#6a4526'; g.lineWidth = Math.max(1, size * 0.025); g.beginPath();
+        for (let q = 0; q < 3; q++) { g.moveTo(e.x - size * 0.2, e.y - size * (0.5 + q * 0.03)); g.lineTo(e.x + size * 0.2, e.y - size * (0.62 + q * 0.03)); }
+        g.stroke();
+      }
       if (raw & 8) { g.strokeStyle = 'rgba(155,227,106,.85)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(e.x, e.y, size * 0.28, size * 0.08, 0, 0, 7); g.stroke(); }
       if (raw & 2) { g.fillStyle = '#e04646'; g.beginPath(); g.arc(e.x, e.y - size * 0.7, Math.max(1.5, size * 0.022), 0, 7); g.fill(); }
     }
@@ -220,7 +225,7 @@ export class Renderer {
   private drawCamps(snap: Snapshot, cam: Camera, t: number): void {
     const g = this.g, c = snap.camps, z = cam.zoom;
     if (!c) return;
-    for (let k = 0; k < c.length; k += 5) {
+    for (let k = 0; k < c.length; k += CAMP_STRIDE) {
       const hut = c[k + 2], people = c[k + 3], garden = c[k + 4], p = cam.worldToScreen(c[k], c[k + 1]);
       if (p.x < -15 * z || p.y < -15 * z || p.x > this.canvas.width + 15 * z || p.y > this.canvas.height + 15 * z) continue;
       if (z < 6) {
@@ -244,7 +249,24 @@ export class Renderer {
         for (let q = -3; q <= 3; q++) { g.beginPath(); g.moveTo(x, y - hh); g.quadraticCurveTo(x + q * w * 0.24, y - hh * 0.55, x + q * w * 0.32, y); g.stroke(); }
         g.fillStyle = '#241a10'; g.beginPath(); g.ellipse(x, y, w * 0.34, hh * 0.42, 0, Math.PI, 0); g.fill();
       }
-      if (people) { // campfire
+      const wood = c[k + 5];
+      if (people && wood > 0.5) { // the woodpile, off to one side
+        const logs = Math.min(15, Math.ceil(wood));
+        for (let n = 0, row = 0, left = logs; left > 0; row++) {
+          const wide = Math.max(1, 5 - row), here = Math.min(wide, left);
+          for (let q = 0; q < here; q++, n++) {
+            const x = p.x - 7.2 * z + (q + row * 0.5) * 0.42 * z, y = p.y + 2.6 * z - row * 0.34 * z;
+            g.fillStyle = n % 2 ? '#7a5230' : '#6a4526'; g.beginPath(); g.arc(x, y, 0.22 * z, 0, 7); g.fill();
+            g.fillStyle = '#c9a06a'; g.beginPath(); g.arc(x, y, 0.12 * z, 0, 7); g.fill();
+          }
+          left -= here;
+        }
+      }
+      if (people && wood <= 0) { // no wood: ash and cold logs
+        g.fillStyle = 'rgba(70,70,70,.55)'; g.beginPath(); g.ellipse(p.x, p.y, z, z * 0.45, 0, 0, 7); g.fill();
+        g.strokeStyle = '#2b2b2b'; g.lineWidth = z * 0.2; g.beginPath(); g.moveTo(p.x - z * 0.7, p.y + z * 0.1); g.lineTo(p.x + z * 0.7, p.y - z * 0.15); g.stroke();
+      }
+      if (people && wood > 0) { // campfire
         const fl = 1 + 0.12 * Math.sin(t * 9 + k) + 0.08 * Math.sin(t * 17);
         const gl = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 6 * z);
         gl.addColorStop(0, 'rgba(255,170,60,.45)'); gl.addColorStop(1, 'rgba(255,170,60,0)');

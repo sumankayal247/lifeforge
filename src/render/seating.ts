@@ -1,5 +1,5 @@
 import { HUMAN } from '../sim/species';
-import { SNAP_STRIDE } from '../sim/protocol';
+import { SNAP_STRIDE, CAMP_STRIDE } from '../sim/protocol';
 import { Action } from '../sim/actions';
 
 /** Drawing only. In the sim everyone "at camp" heads for the fire's coordinates; on screen they sit in a ring round it,
@@ -30,7 +30,7 @@ export class Seating {
       if (act === Action.Carried) { carried.push(o); continue; }
       const settled = SETTLED.has(act);
       if (!settled && !ARRIVING.has(act)) continue;
-      for (let k = 0; k < camps.length; k += 5) {
+      for (let k = 0; k < camps.length; k += CAMP_STRIDE) {
         if (!camps[k + 3]) continue;
         if (Math.hypot(data[o + 1] - camps[k], data[o + 2] - camps[k + 1]) < (settled ? 5 : 2.5)) { found.push({ o, k, key: camps[k] + ',' + camps[k + 1] }); break; }
       }
@@ -62,7 +62,7 @@ export class Seating {
 export function campClearing(camps: readonly number[] | undefined, x: number, y: number): number {
   if (!camps) return 1;
   let a = 1;
-  for (let k = 0; k < camps.length; k += 5) {
+  for (let k = 0; k < camps.length; k += CAMP_STRIDE) {
     if (!camps[k + 3]) continue;
     const dx = x - camps[k], dy = y - camps[k + 1];
     if (dx > -8 && dx < 8 && dy > -4 && dy < 11) a = Math.min(a, 0.22); // trees are tall: ones in front reach up over the camp

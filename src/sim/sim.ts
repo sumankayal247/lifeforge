@@ -10,6 +10,7 @@ import { ageBodies } from './bodies';
 import { wetness } from './environment';
 import { visitTick } from './visitors';
 import { initFlora, floraTick } from './flora';
+import { woodTick } from './wood';
 import { stepCreature } from './ai';
 import { outbreakCheck, immigrationCheck, die, CAUSE_OTHER } from './lifecycle';
 import { History } from './stats';
@@ -75,7 +76,7 @@ export class Sim {
       if (ctx.tick % PLANT_STRIDE === 0) { growPlants(ctx.world, ctx.tick, PLANT_STRIDE, wetness(ctx.seed, ctx.tick)); weather(ctx.world, ctx.tick); decayFields(ctx.world, PLANT_STRIDE); }
       if (ctx.tick % (PLANT_STRIDE * 3) === 0) growForage(ctx.world, ctx.tick, PLANT_STRIDE * 3, wetness(ctx.seed, ctx.tick));
       if (ctx.tick % 120 === 0) campTick(ctx);
-      if (ctx.tick % 24 === 0) { ageBodies(ctx, 24); floraTick(ctx); }
+      if (ctx.tick % 24 === 0) { ageBodies(ctx, 24); floraTick(ctx); woodTick(ctx); }
       for (let i = 0; i < c.high; i++) if (c.alive[i]) { if (c.species[i] === HUMAN) stepHuman(ctx, i); else stepCreature(ctx, i); }
       syncCarried(ctx);
       visitTick(ctx);
@@ -96,7 +97,7 @@ export class Sim {
     const p = ctx.world.plant; for (let i = 0; i < p.length; i += 7) mix(Math.round(p[i] * 10000));
     const hu = ctx.humans;
     for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN) { mix(hu.partnerId[i]); mix(hu.campId[i]); mix(Math.round(hu.carry[i] * 1000)); for (let q = 0; q < 6; q++) mix(hu.kin[i * 6 + q]); for (let q = 0; q < 5; q++) mix(hu.traits[i * 5 + q]); }
-    for (let s = 0; s < MAX_CAMPS; s++) if (ctx.camps.id[s]) { mix(ctx.camps.id[s]); mix(Math.round(ctx.camps.x[s] * 100)); mix(Math.round(ctx.camps.store[s] * 1000)); mix(Math.round(ctx.camps.hut[s] * 1000)); }
+    for (let s = 0; s < MAX_CAMPS; s++) if (ctx.camps.id[s]) { mix(ctx.camps.id[s]); mix(Math.round(ctx.camps.x[s] * 100)); mix(Math.round(ctx.camps.store[s] * 1000)); mix(Math.round(ctx.camps.hut[s] * 1000)); mix(Math.round(ctx.camps.wood[s] * 1000)); mix(Math.round(ctx.camps.poles[s] * 1000)); }
     const fl = ctx.flora; mix(fl.meta[0]); mix(fl.meta[2]);
     for (let s = 0; s < fl.meta[1]; s++) if (fl.id[s]) { mix(fl.id[s]); mix(fl.cell[s]); mix(fl.kind[s] + 4 * fl.dead[s] + 8 * fl.sick[s]); mix(Math.round(fl.size[s] * 1000)); mix(Math.round(fl.fruit[s] * 1000)); }
     const f = ctx.world.forage; for (let i = 0; i < f.length; i += 11) mix(Math.round(f[i] * 10000));
@@ -116,11 +117,11 @@ export class Sim {
     let k = 0;
     for (let i = 0; i < c.high; i++) if (c.alive[i]) {
       const sp = SPECIES[c.species[i]];
-      data[k++] = c.id[i]; data[k++] = c.x[i]; data[k++] = c.y[i]; data[k++] = c.heading[i]; data[k++] = c.species[i]; data[k++] = c.action[i]; data[k++] = c.flags[i] | (c.sex[i] << 6) | (c.species[i] === HUMAN && ctx.humans.carry[i] > 0.05 ? 128 : 0);
+      data[k++] = c.id[i]; data[k++] = c.x[i]; data[k++] = c.y[i]; data[k++] = c.heading[i]; data[k++] = c.species[i]; data[k++] = c.action[i]; data[k++] = c.flags[i] | (c.sex[i] << 6) | (c.species[i] === HUMAN ? (ctx.humans.carry[i] > 0.05 ? 128 : 0) + (ctx.humans.wood[i] + ctx.humans.poles[i] > 0.3 ? 256 : 0) : 0);
       data[k++] = Math.min(1, c.age[i] / sp.maxAge);
     }
     const camps: number[] = [], kc = ctx.camps;
-    for (let s = 0; s < MAX_CAMPS; s++) if (kc.id[s]) camps.push(kc.x[s], kc.y[s], kc.hut[s], kc.residents[s], kc.garden[s]);
+    for (let s = 0; s < MAX_CAMPS; s++) if (kc.id[s]) camps.push(kc.x[s], kc.y[s], kc.hut[s], kc.residents[s], kc.garden[s], kc.wood[s]);
     const bodies: number[] = [], bs = ctx.bodies;
     for (let s = 0; s < bs.meta[1]; s++) if (bs.id[s]) bodies.push(bs.x[s], bs.y[s], bs.species[s], bs.full[s] > 0 ? bs.meat[s] / bs.full[s] : 0, bs.age[s], bs.buried[s]);
     return { tick: ctx.tick, achievedSpeed: 0, data, camps, bodies, count: k / SNAP_STRIDE, populations: this.populations(), season: seasonPhase(ctx.tick), rain: Math.max(0, (wetness(ctx.seed, ctx.tick) - 0.45) * 1.9), dayFraction: (ctx.tick % TICKS_PER_DAY) / TICKS_PER_DAY };
@@ -139,7 +140,7 @@ export class Sim {
       for (let j = 0; j < c.high; j++) if (c.alive[j] && c.species[j] === HUMAN && (hu.kin[j * 6] === id || hu.kin[j * 6 + 1] === id)) children++;
       person = { name: nameOf(id, c.sex[i]), partner: pt >= 0 ? nameOf(c.id[pt], c.sex[pt]) : null, children, why: REASONS[hu.reason[i]],
         traits: Array.from(hu.traits.subarray(i * 5, i * 5 + 5), v => v / 255),
-        camp: camp >= 0 ? { people: this.ctx.camps.residents[camp], food: this.ctx.camps.store[camp] } : null };
+        camp: camp >= 0 ? { people: this.ctx.camps.residents[camp], food: this.ctx.camps.store[camp], wood: this.ctx.camps.wood[camp] } : null };
     }
     return { id, person, wary: c.wary[i], cover: c.coverLove[i], generation: c.gen[i], species: c.species[i], sex: c.sex[i], age: c.age[i], adult: c.age[i] >= sp.adultAge, energy: c.energy[i], water: c.water[i], health: c.health[i], action: c.action[i], genes, parentIds: [c.parentIdA[i], c.parentIdB[i]], memory: this.ctx.mem.export(i), x: c.x[i], y: c.y[i], pregnant: c.gest[i] > 0, infected: (c.flags[i] & 8) !== 0 };
   }

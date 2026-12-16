@@ -3,15 +3,15 @@ import { World } from '../sim/world';
 import { SimEvent } from '../sim/events';
 import { BODY_FIELDS } from '../sim/bodies';
 import { markSalt, seaLevelOf } from '../sim/environment';
-import { FLORA_FIELDS, FLORA_FIELDS_V14, reindex, initFlora } from '../sim/flora';
+import { FLORA_FIELDS, FLORA_FIELDS_V14, FLORA_FIELDS_V15, reindex, initFlora } from '../sim/flora';
 import { SPECIES } from '../sim/species';
-import { HUMAN_FIELDS, CAMP_FIELDS, initForage } from '../sim/humans';
+import { HUMAN_FIELDS, HUMAN_FIELDS_V15, CAMP_FIELDS, CAMP_FIELDS_V15, initForage } from '../sim/humans';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
 const CREATURE_FIELDS_V10 = ['anchorX', 'anchorY', 'anchorAt'] as const;
 const CREATURE_FIELDS_V11 = ['wary', 'coverLove', 'gen'] as const;
-const VERSION = 14; // 14 tree diseases; 13 newcomers; 12 visiting lions; 11 learning; 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
+const VERSION = 15; // 15 wood; 14 tree diseases; 13 newcomers; 12 visiting lions; 11 learning; 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
 const CREATURE_FIELDS_V8 = ['fat'] as const;
 const CREATURE_FIELDS_V7 = ['homeX', 'homeY'] as const;
 const CREATURE_FIELDS_V6 = ['bodySlot', 'bodyId'] as const;
@@ -39,6 +39,9 @@ export function serialize(sim: Sim): ArrayBuffer {
   for (const f of CREATURE_FIELDS_V8) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of FLORA_FIELDS) blobs.push({ name: 'f.' + f, arr: ctx.flora[f] });
   for (const f of FLORA_FIELDS_V14) blobs.push({ name: 'f.' + f, arr: ctx.flora[f] });
+  for (const f of FLORA_FIELDS_V15) blobs.push({ name: 'f.' + f, arr: ctx.flora[f] });
+  for (const f of HUMAN_FIELDS_V15) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
+  for (const f of CAMP_FIELDS_V15) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
   for (const f of CREATURE_FIELDS_V10) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of CREATURE_FIELDS_V11) blobs.push({ name: 'c.' + f, arr: c[f] as TA });
   blobs.push({ name: 'c.leaveAt', arr: c.leaveAt });
@@ -101,6 +104,12 @@ export function deserialize(buf: ArrayBuffer): Sim {
   if (ver >= 9) {
     for (const f of FLORA_FIELDS) { const a = need('f.' + f), dst = ctx.flora[f]; if (a.length !== dst.length) throw new SaveError('Tree data size does not match.'); dst.set(a as any); }
     if (ver >= 14) for (const f of FLORA_FIELDS_V14) { const a = need('f.' + f), dst = ctx.flora[f]; if (a.length !== dst.length) throw new SaveError('Tree data size does not match.'); dst.set(a as any); }
+    const take = (name: string, dst: TA) => { const a = need(name); if (a.length !== dst.length) throw new SaveError('Data size does not match: ' + name); (dst as any).set(a); };
+    if (ver >= 15) {
+      for (const f of FLORA_FIELDS_V15) take('f.' + f, ctx.flora[f]);
+      for (const f of HUMAN_FIELDS_V15) take('h.' + f, ctx.humans[f]);
+      for (const f of CAMP_FIELDS_V15) take('k.' + f, ctx.camps[f]);
+    } else ctx.camps.wood.fill(8); // people in older worlds were already keeping a fire
     const fl = ctx.flora;
     for (let s = 0; s < fl.meta[1]; s++) if (fl.id[s] && !(fl.cell[s] >= 0 && fl.cell[s] < h.w * h.h)) throw new SaveError('The save has a tree outside the map.');
     reindex(fl, world);

@@ -23,6 +23,7 @@ export class Flora {
   cell = new Int32Array(MAX); age = new Uint32Array(MAX);
   size = new Float32Array(MAX); fruit = new Float32Array(MAX);
   free = new Int32Array(MAX);
+  /** firewood lying under a living tree, or left in a dead one, in days of campfire */ wood = new Float32Array(MAX);
   /** which disease the plant has (0 none) and for how many visits */ sick = new Uint8Array(MAX); sickFor = new Uint16Array(MAX);
   /** [0] next id, [1] high-water slot, [2] free count */ meta = new Uint32Array([1, 0, 0]);
   /** derived: slot + 1 of the plant in each cell, and how many cover-sized plants touch each cell */
@@ -31,6 +32,7 @@ export class Flora {
 }
 export const FLORA_FIELDS = ['id', 'kind', 'dead', 'cell', 'age', 'size', 'fruit', 'free', 'meta'] as const;
 export const FLORA_FIELDS_V14 = ['sick', 'sickFor'] as const;
+export const FLORA_FIELDS_V15 = ['wood'] as const;
 
 export const BEETLE = 1, WILT = 2, ROT = 3;
 /** One visit is four days. `lasts` is visits from infection to death; `reach` in cells of 20 m; `spread` is the chance per try, three tries a visit. */
@@ -46,7 +48,11 @@ const DISEASES = [
 function killTree(f: Flora, w: World, s: number): void {
   if (f.dead[s]) return;
   if (gives(f, s)) shadeCells(f, w, f.cell[s], -1);
-  f.dead[s] = 1; f.age[s] = 0; f.fruit[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0;
+  f.dead[s] = 1; f.age[s] = 0; f.fruit[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0; f.wood[s] += f.size[s] * 6;
+}
+/** Cut a tree down and take it away whole: no stump, and its nutrients leave with it. */
+export function fell(f: Flora, w: World, s: number): void {
+  remove(f, w, s); w.nutrients[f.cell[s]] -= 0.1;
 }
 /** One four-day visit of disease to one living plant: catch something new, or worsen and pass it on. */
 export function diseaseVisit(f: Flora, w: World, s: number, wet: number, phase: number, rng: Rng): void {
@@ -92,7 +98,7 @@ export function plantAt(f: Flora, w: World, kind: number, x: number, y: number, 
   if (f.meta[2] > 0) s = f.free[--f.meta[2]];
   else if (f.meta[1] < MAX) s = f.meta[1]++;
   else return -1;
-  f.id[s] = f.meta[0]++; f.kind[s] = kind; f.dead[s] = 0; f.cell[s] = cell; f.age[s] = 0; f.fruit[s] = 0; f.size[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0;
+  f.id[s] = f.meta[0]++; f.kind[s] = kind; f.dead[s] = 0; f.cell[s] = cell; f.age[s] = 0; f.fruit[s] = 0; f.size[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0; f.wood[s] = 0;
   f.at[cell] = s + 1;
   resize(f, w, s, size);
   return s;
@@ -100,7 +106,7 @@ export function plantAt(f: Flora, w: World, kind: number, x: number, y: number, 
 function remove(f: Flora, w: World, s: number): void {
   resize(f, w, s, 0);
   w.nutrients[f.cell[s]] += 0.1;
-  f.at[f.cell[s]] = 0; f.id[s] = 0; f.dead[s] = 0; f.fruit[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0; f.free[f.meta[2]++] = s;
+  f.at[f.cell[s]] = 0; f.id[s] = 0; f.dead[s] = 0; f.fruit[s] = 0; f.sick[s] = 0; f.sickFor[s] = 0; f.wood[s] = 0; f.free[f.meta[2]++] = s;
 }
 /** Rebuild the per-cell index and cover grid from the plants themselves (after loading a save). */
 export function reindex(f: Flora, w: World): void {
@@ -150,6 +156,7 @@ export function floraTick(ctx: SimContext): void {
       if (size < COVER_SIZE) remove(f, w, s); else { resize(f, w, s, size); killTree(f, w, s); }
       continue;
     }
+    if (f.kind[s] !== SHRUB && size > 0.45) f.wood[s] = Math.min(2 * size, f.wood[s] + 0.03 * size); // grown trees shed branches
     if (f.kind[s] !== SHRUB) { diseaseVisit(f, w, s, wet, phase, sickRng); if (f.dead[s]) continue; }
     // seed: nearly all lands close by, a little is carried off by birds and animals
     if (size > 0.6 && rng.next() < k.seed * (0.4 + wet)) {
