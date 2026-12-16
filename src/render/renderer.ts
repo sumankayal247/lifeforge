@@ -99,16 +99,18 @@ export class Renderer {
     this.drawBodies(snap, cam);
     this.drawCamps(snap, cam, t);
     if (ring) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.ellipse(ring.x, ring.y, ring.r, ring.r * 0.4, 0, 0, 7); g.stroke(); }
-    near.sort((p, q) => p.y - q.y); // animals lower on screen stand in front
+    near.sort((p, q) => (data[p.o + 5] === Action.Carried ? 1 : 0) - (data[q.o + 5] === Action.Carried ? 1 : 0) || p.y - q.y); // animals lower on screen stand in front
     for (const e of near) {
       const o = e.o, id = data[o], sp = data[o + 4], act = data[o + 5], raw = data[o + 6], def = SPECIES[sp];
       const ageShare = data[o + 7] / (def.adultAge / def.maxAge), young = ageShare < 1;
       const anim: Anim = e.moving ? (act === Action.Flee || act === Action.Hunt ? 'run' : 'walk')
-        : act === Action.Rest || act === Action.Mourn ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build || act === Action.Feed || act === Action.Butcher ? 'eat' : 'stand';
+        : act === Action.Rest || act === Action.Mourn || act === Action.Carried ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build || act === Action.Feed || act === Action.Butcher ? 'eat' : 'stand';
       const tool = sp !== HUMAN ? 0 : act === Action.Hunt || act === Action.Defend ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
       const frames = FRAMES[anim], cycle = anim === 'walk' || anim === 'run' ? e.look.phase : t * RATE[anim] + id * 0.618;
       const frame = Math.floor(cycle * frames) % frames;
-      const size = SPRITE_CELLS[sp] * cam.zoom * (young ? 0.5 + 0.35 * ageShare : 1), k = size / BOX;
+      const carried = act === Action.Carried;
+      const size = SPRITE_CELLS[sp] * cam.zoom * (carried ? 0.3 : young ? 0.5 + 0.35 * ageShare : 1), k = size / BOX;
+      if (carried) { e.y -= SPRITE_CELLS[sp] * cam.zoom * 0.3; e.x -= SPRITE_CELLS[sp] * cam.zoom * 0.075 * e.look.face; } // riding on an adult's back
       const img = this.atlas.get(sp, (raw & 64) !== 0, young, anim, frame, tool, id);
       if (!img) { g.fillStyle = def.color; g.beginPath(); g.arc(e.x, e.y, Math.max(2, size * 0.08), 0, 7); g.fill(); continue; }
       const crouch = act === Action.Stalk ? 0.72 : 1; // belly to the ground

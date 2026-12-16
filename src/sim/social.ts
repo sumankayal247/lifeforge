@@ -56,6 +56,12 @@ export function herdPull(ctx: SimContext, i: number): { x: number; y: number } |
   return Math.hypot(x - c.x[i], y - c.y[i]) > slack ? { x, y } : null;
 }
 
+/** Still in the hiding stage of life: lying up in grass, nest or den. Only creatures actually born in the world hide. */
+export function isHidden(ctx: SimContext, i: number): boolean {
+  const c = ctx.c;
+  return c.parentIdA[i] !== 0 && c.age[i] < SPECIES[c.species[i]].hideFor;
+}
+
 /** A point to run for when fleeing from (fx,fy): away from the danger, bent toward thick cover. Rabbits jink. */
 export function escapePoint(ctx: SimContext, i: number, fx: number, fy: number): { x: number; y: number } {
   const c = ctx.c, w = ctx.world, sp = c.species[i];

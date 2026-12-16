@@ -67,10 +67,11 @@ export function metabolize(ctx: SimContext, i: number): void {
 export function juvenileFeed(ctx: SimContext, i: number): void {
   const c = ctx.c, sp = SPECIES[c.species[i]];
   if (c.age[i] >= sp.adultAge || c.parentIdA[i] === 0) return;
-  const n = ctx.hash.query(c.x[i], c.y[i], 3, ctx.scratch);
+  // while the young lie hidden the mother comes back to nurse them; fox fathers bring food as well
+  const n = ctx.hash.query(c.x[i], c.y[i], c.age[i] < sp.hideFor ? 24 : 3, ctx.scratch);
   for (let k = 0; k < n; k++) {
     const m = ctx.scratch[k];
-    if (c.id[m] === c.parentIdA[i] && c.alive[m] && c.energy[m] > 0.35) {
+    if ((c.id[m] === c.parentIdA[i] || (c.species[i] === 3 && c.id[m] === c.parentIdB[i])) && c.alive[m] && c.energy[m] > 0.35) {
       const give = Math.min(0.04, 1 - c.energy[i], c.energy[m] - 0.3);
       if (give > 0) { c.energy[i] += give; c.energy[m] -= give * 1.2; c.water[i] = Math.min(1, c.water[i] + 0.02); }
       return;
@@ -113,6 +114,7 @@ export function stepGestation(ctx: SimContext, i: number): void {
     const ch = spawnCreature(ctx, c.species[i], c.x[i] + (ctx.rng.next() - 0.5), c.y[i] + (ctx.rng.next() - 0.5), false);
     if (ch < 0) break;
     inheritFrom(c, ch, c.genes, i * G2, c.sire, i * G2, ctx.rng, ctx.params.mutation);
+    if (c.homeX[i] >= 0) { c.homeX[ch] = c.homeX[i]; c.homeY[ch] = c.homeY[i]; } // born into its mother's warren or range
     c.parentIdA[ch] = c.id[i]; c.parentIdB[ch] = c.mate[i]; ctx.anc.record(c.id[ch], c.id[i], c.mate[i]);
     c.energy[ch] = 0.7; c.water[ch] = 0.8; ctx.stats.births++;
     ctx.mem.share(i, ch, 0.9); // young learn their mother's known places

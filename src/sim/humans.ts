@@ -31,14 +31,14 @@ export const TRAIT_NAMES = ['curiosity', 'caution', 'generosity', 'industry', 's
 
 export enum Reason {
   Idle, Flee, Thirsty, EatPack, EatStore, GoEat, Mother, HaulFull, Court, Night, Hunt, Gather, Build, Explore, Starving,
-  Talk, Defend, Rescue, Butcher, Mourn,
+  Talk, Defend, Rescue, Butcher, Mourn, Carried, Learn, Helpless,
 }
 export const REASONS = [
   'taking it easy', 'running from a lion', 'thirsty, going to water', 'hungry, eating what they carry', 'hungry, eating from the camp store',
   'hungry, walking home to eat', 'too young to be alone, staying by their mother', 'pack is full, carrying food home', 'looking for their partner',
   'settling down for the night', 'the camp needs meat, stalking prey', 'the camp needs food, gathering', 'working on the shelters',
   'curious, looking around', 'hungry and the store is empty, searching for food',
-  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family', 'cutting up a kill to carry home', 'someone they love has died',
+  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family', 'cutting up a kill to carry home', 'someone they love has died', 'being carried', 'out with the grown-ups, learning to gather', 'a baby with nobody to nurse them',
 ];
 
 export class Humans {
@@ -51,6 +51,8 @@ export class Humans {
   traits: Uint8Array; reason: Uint8Array;
   /** body of someone being mourned (slot + body id) and until when */
   griefSlot: Int32Array; griefId: Uint32Array; griefUntil: Uint32Array;
+  /** who looks after this child right now (slot + creature id) */
+  carerSlot: Int32Array; carerId: Uint32Array;
   constructor(n: number) {
     this.owner = new Uint32Array(n); this.partnerSlot = new Int32Array(n); this.partnerId = new Uint32Array(n);
     this.kin = new Uint32Array(n * 6); this.sireKin = new Uint32Array(n * 2);
@@ -59,9 +61,10 @@ export class Humans {
     this.nurseSlot = new Int32Array(n); this.nurseId = new Uint32Array(n); this.nurseUntil = new Uint32Array(n);
     this.traits = new Uint8Array(n * 5); this.reason = new Uint8Array(n);
     this.griefSlot = new Int32Array(n).fill(-1); this.griefId = new Uint32Array(n); this.griefUntil = new Uint32Array(n);
+    this.carerSlot = new Int32Array(n).fill(-1); this.carerId = new Uint32Array(n);
   }
 }
-export const HUMAN_FIELDS = ['owner', 'partnerSlot', 'partnerId', 'kin', 'sireKin', 'campSlot', 'campId', 'carry', 'skill', 'nurseSlot', 'nurseId', 'nurseUntil', 'traits', 'reason', 'griefSlot', 'griefId', 'griefUntil'] as const;
+export const HUMAN_FIELDS = ['owner', 'partnerSlot', 'partnerId', 'kin', 'sireKin', 'campSlot', 'campId', 'carry', 'skill', 'nurseSlot', 'nurseId', 'nurseUntil', 'traits', 'reason', 'griefSlot', 'griefId', 'griefUntil', 'carerSlot', 'carerId'] as const;
 
 export const MAX_CAMPS = 160;
 export class Camps {
@@ -131,7 +134,7 @@ export function spawnHuman(ctx: SimContext, x: number, y: number, age: number, s
   h.campSlot[i] = camp; h.campId[i] = camp >= 0 ? ctx.camps.id[camp] : 0;
   h.carry[i] = 0; h.skill[i] = Math.min(1, age / Y / 35);
   h.nurseSlot[i] = -1; h.nurseId[i] = 0; h.nurseUntil[i] = 0; h.reason[i] = 0;
-  h.griefSlot[i] = -1; h.griefId[i] = 0; h.griefUntil[i] = 0;
+  h.griefSlot[i] = -1; h.griefId[i] = 0; h.griefUntil[i] = 0; h.carerSlot[i] = -1; h.carerId[i] = 0;
   for (let t = 0; t < 5; t++) h.traits[i * 5 + t] = Math.max(0, Math.min(255, Math.round(128 + ctx.rng.gauss() * 55)));
   if (camp >= 0) ctx.camps.residents[camp]++;
   return i;
@@ -184,6 +187,12 @@ export function foundBand(ctx: SimContext, rng: Rng): void {
 
 function pairUp(ctx: SimContext, a: number, b: number): void {
   const h = ctx.humans, c = ctx.c;
+  // a couple lives together; forager residence is flexible, so either may be the one who moves (Hill et al. 2011)
+  const ca = campOf(ctx, a), cb = campOf(ctx, b);
+  if (ca !== cb) {
+    const [mover, to] = cb < 0 || (ca >= 0 && ctx.rng.next() < 0.5) ? [b, ca] : [a, cb];
+    if (to >= 0) { h.campSlot[mover] = to; h.campId[mover] = ctx.camps.id[to]; }
+  }
   h.partnerSlot[a] = b; h.partnerId[a] = c.id[b]; h.partnerSlot[b] = a; h.partnerId[b] = c.id[a];
 }
 export function partnerOf(ctx: SimContext, i: number): number {
@@ -243,6 +252,52 @@ export function stepHumanGestation(ctx: SimContext, i: number): void {
   c.energy[i] = Math.max(0.1, c.energy[i] - 0.15);
   ctx.stats.births++;
   ctx.events.push(ctx.tick, EventKind.HumanBirth, HUMAN, c.id[kid], c.id[i], c.x[i], c.y[i], 7);
+}
+
+/** A woman who could say yes: of age, not pregnant, not nursing. */
+function mayConceive(ctx: SimContext, f: number): boolean {
+  const c = ctx.c, h = ctx.humans, y = c.age[f] / Y;
+  if (y < 16 || y > 45 || c.gest[f] !== 0) return false;
+  return !(h.nurseId[f] && ctx.tick < h.nurseUntil[f] && c.resolve(h.nurseSlot[f], h.nurseId[f]) >= 0);
+}
+
+const WEANED = 2.5 * Y;
+function carerOf(ctx: SimContext, i: number): number {
+  return ctx.humans.carerId[i] ? ctx.c.resolve(ctx.humans.carerSlot[i], ctx.humans.carerId[i]) : -1;
+}
+/**
+ * Who looks after a child: mother, then father, then a grandparent, then any grown relative at the camp.
+ * A baby that still needs milk can only be taken by a woman who is nursing (Sear & Mace 2008).
+ */
+function findCarer(ctx: SimContext, i: number): number {
+  const c = ctx.c, h = ctx.humans, baby = c.age[i] < WEANED, camp = campOf(ctx, i);
+  let best = -1, rank = 99, milk = -1;
+  for (let j = 0; j < c.high; j++) {
+    if (j === i || !c.alive[j] || c.species[j] !== HUMAN || c.age[j] < 15 * Y) continue;
+    const id = c.id[j];
+    if (baby) {
+      if (id === h.kin[i * 6]) return j;
+      if (milk < 0 && c.sex[j] === 0 && h.nurseId[j] && ctx.tick < h.nurseUntil[j] && campOf(ctx, j) === camp) milk = j;
+      continue;
+    }
+    let r = 99;
+    if (id === h.kin[i * 6]) r = 0;
+    else if (id === h.kin[i * 6 + 1]) r = 1;
+    else if (id === h.kin[i * 6 + 2] || id === h.kin[i * 6 + 3] || id === h.kin[i * 6 + 4] || id === h.kin[i * 6 + 5]) r = 2;
+    else if (campOf(ctx, j) === camp && areKin(ctx, i, j)) r = 3;
+    if (r < rank) { rank = r; best = j; }
+  }
+  return baby ? milk : best;
+}
+/** Babies ride on whoever carries them. Called once per tick, after everyone has moved. */
+export function syncCarried(ctx: SimContext): void {
+  const c = ctx.c;
+  for (let i = 0; i < c.high; i++) {
+    if (!c.alive[i] || c.species[i] !== HUMAN || c.action[i] !== Action.Carried) continue;
+    const j = carerOf(ctx, i);
+    if (j < 0) { c.action[i] = Action.Rest; continue; }
+    c.x[i] = c.x[j]; c.y[i] = c.y[j]; c.heading[i] = c.heading[j]; c.vx[i] = 0; c.vy[i] = 0;
+  }
 }
 
 /** Three or more adults close together: lions back off. */
@@ -331,14 +386,19 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     if (camp >= 0 && ctx.camps.store[camp] > 0.05) return toCamp < 4 ? go(Action.Graze, Reason.EatStore, cx, cy) : go(Action.Haul, Reason.GoEat, cx, cy);
   }
   if (years < 7) {
-    const mother = findNear(ctx, i, 40, j => c.id[j] === h.kin[i * 6]);
-    if (mother >= 0) return go(Action.Wander, Reason.Mother, c.x[mother], c.y[mother], -1, 4);
+    const carer = carerOf(ctx, i) >= 0 ? carerOf(ctx, i) : findNear(ctx, i, 40, j => c.id[j] === h.kin[i * 6]);
+    if (carer >= 0) return go(Action.Wander, Reason.Mother, c.x[carer], c.y[carer], -1, 4);
     return go(Action.Wander, Reason.Idle, cx, cy);
+  }
+  if (years < 15 && hunger < 0.6 && h.carry[i] < CARRY_MAX * 0.6) {
+    const teacher = findNear(ctx, i, 25, j => c.species[j] === HUMAN && c.action[j] === Action.Gather && c.age[j] >= 16 * Y);
+    if (teacher >= 0) return go(Action.Gather, Reason.Learn, c.tx[teacher] + (c.id[i] % 3) - 1, c.ty[teacher]);
   }
   if (h.carry[i] >= CARRY_MAX * 0.9 && camp >= 0) return go(Action.Haul, Reason.HaulFull, cx, cy);
   if (years >= 16 && c.gest[i] === 0 && c.energy[i] > 0.6 && (c.sex[i] === 1 || (years <= 45 && !(h.nurseId[i] && ctx.tick < h.nurseUntil[i] && c.resolve(h.nurseSlot[i], h.nurseId[i]) >= 0)))) {
     let mate = partnerOf(ctx, i);
-    if (mate < 0) mate = findNear(ctx, i, 45, j => c.species[j] === HUMAN && c.sex[j] !== c.sex[i] && c.age[j] >= 16 * Y && partnerOf(ctx, j) < 0 && Math.abs(c.age[j] - c.age[i]) < 15 * Y && !areKin(ctx, i, j));
+    if (mate >= 0 && c.sex[i] === 1 && !mayConceive(ctx, mate)) mate = -2;
+    if (mate === -1) mate = findNear(ctx, i, 45, j => c.species[j] === HUMAN && c.sex[j] !== c.sex[i] && c.age[j] >= 16 * Y && (c.sex[i] === 0 || mayConceive(ctx, j)) && partnerOf(ctx, j) < 0 && Math.abs(c.age[j] - c.age[i]) < 15 * Y && !areKin(ctx, i, j));
     if (mate >= 0 && c.gest[mate] === 0 && ctx.rng.next() < 0.12) return go(Action.Mate, Reason.Court, c.x[mate], c.y[mate], mate, 20);
   }
   const clock = (ctx.tick % 24) / 24, night = clock < 0.2 || clock > 0.88;
@@ -454,7 +514,9 @@ export function actHuman(ctx: SimContext, i: number): void {
       c.vx[i] = c.vy[i] = 0;
       const cell = cellOf(ctx, i);
       const got = Math.min(w.forage[cell], 0.035 * ability(ctx, i), CARRY_MAX - h.carry[i]);
-      if (got > 0) { w.forage[cell] -= got; h.carry[i] += got; h.skill[i] = Math.min(1, h.skill[i] + 0.00015); }
+      // working next to someone who knows what they are doing is how foraging is learned
+      const taught = c.age[i] < 15 * Y && findNear(ctx, i, 4, j => c.species[j] === HUMAN && c.action[j] === Action.Gather && h.skill[j] > h.skill[i] + 0.2) >= 0;
+      if (got > 0) { w.forage[cell] -= got; h.carry[i] += got; h.skill[i] = Math.min(1, h.skill[i] + (taught ? 0.0009 : 0.00015)); }
       if (got < 0.002 || h.carry[i] >= CARRY_MAX * 0.95) c.nextDecide[i] = ctx.tick;
       break;
     }
@@ -523,7 +585,33 @@ export function actHuman(ctx: SimContext, i: number): void {
 
 /** One tick for one person. */
 export function stepHuman(ctx: SimContext, i: number): void {
-  const c = ctx.c;
+  const c = ctx.c, h = ctx.humans, years = c.age[i] / Y;
+  if (years < 12) {
+    let carer = carerOf(ctx, i);
+    if (carer < 0 && (h.carerId[i] === 0 || ((ctx.tick + c.id[i]) % 12) === 0)) {
+      carer = findCarer(ctx, i);
+      h.carerSlot[i] = carer; h.carerId[i] = carer >= 0 ? c.id[carer] : 0;
+    }
+    if (c.age[i] < WEANED) { // a baby does nothing alone: it is carried and nursed, or it lies where it is
+      if (c.age[i] < Y && ctx.rng.next() < INFANT_HAZARD) { die(ctx, i, CAUSE_DISEASE); return; }
+      c.vx[i] = 0; c.vy[i] = 0; c.alarmDue[i] = 0; c.targetSlot[i] = -1; c.targetId[i] = 0;
+      if (carer >= 0) {
+        c.action[i] = Action.Carried; h.reason[i] = Reason.Carried;
+        c.x[i] = c.x[carer]; c.y[i] = c.y[carer];
+        if ((c.energy[i] < 0.8 || c.water[i] < 0.8) && c.energy[carer] > 0.25) {
+          c.energy[i] = Math.min(1, c.energy[i] + 0.006); c.energy[carer] -= 0.004; c.water[i] = Math.min(1, c.water[i] + 0.03);
+        }
+      } else { c.action[i] = Action.Rest; h.reason[i] = Reason.Helpless; }
+      metabolize(ctx, i);
+      if (c.alive[i] && c.getFlag(i, FLAG_INFECTED) && ((ctx.tick + c.id[i]) & 3) === 0) diseaseStep(ctx, i);
+      return;
+    }
+    // weaned children are fed from their carer's pack, and drink when the carer drinks
+    if (carer >= 0 && Math.abs(c.x[carer] - c.x[i]) + Math.abs(c.y[carer] - c.y[i]) < 9) {
+      if (c.energy[i] < 0.6 && h.carry[carer] > 0.01) { const give = Math.min(0.03, h.carry[carer]); h.carry[carer] -= give; c.energy[i] += give; }
+      if (c.action[carer] === Action.Drink && c.vx[carer] === 0 && c.vy[carer] === 0) c.water[i] = Math.min(1, c.water[i] + 0.06);
+    }
+  }
   if (takeAlarm(ctx, i) && c.action[i] !== Action.Flee && c.action[i] !== Action.Defend) {
     // heard a shout: look up now, and if the lion is not in sight yet, head for it or away from it
     if (decideHuman(ctx, i) !== Action.Flee && c.action[i] !== Action.Defend) {
@@ -534,17 +622,6 @@ export function stepHuman(ctx: SimContext, i: number): void {
   } else if (ctx.tick >= c.nextDecide[i]) decideHuman(ctx, i);
   actHuman(ctx, i);
   if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
-  if (c.age[i] < 3 * Y) { // nursed and fed by the mother, or by the camp if she is gone
-    if (c.age[i] < Y && ctx.rng.next() < INFANT_HAZARD) { die(ctx, i, CAUSE_DISEASE); return; }
-    if (c.energy[i] < 0.8 || c.water[i] < 0.8) {
-      const h = ctx.humans, mother = ((ctx.tick + c.id[i]) & 3) === 0 ? findNear(ctx, i, 6, j => c.id[j] === h.kin[i * 6]) : -2;
-      if (mother >= 0 && c.energy[mother] > 0.25) { c.energy[i] += 0.02; c.energy[mother] -= 0.014; c.water[i] = Math.min(1, c.water[i] + 0.08); }
-      else if (mother === -1) {
-        const camp = campOf(ctx, i);
-        if (camp >= 0 && ctx.camps.store[camp] > 0.02) { ctx.camps.store[camp] -= 0.012; c.energy[i] += 0.012; c.water[i] = Math.min(1, c.water[i] + 0.04); }
-      }
-    }
-  }
   metabolize(ctx, i);
   if (!c.alive[i]) return;
   if (c.getFlag(i, FLAG_INFECTED) && ((ctx.tick + c.id[i]) & 3) === 0) diseaseStep(ctx, i);

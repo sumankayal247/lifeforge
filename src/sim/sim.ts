@@ -3,6 +3,7 @@ import { Rng } from './rng';
 import { makeContext, spawnCreature, SimContext } from './context';
 import { growPlants, weather, decayFields, PLANT_STRIDE, rainfall, seasonPhase, TICKS_PER_DAY } from './plants';
 import { SPECIES, RABBIT, DEER, LION, FOX, HUMAN } from './species';
+import { syncCarried } from './humans';
 import { initForage, growForage, foundBand, stepHuman, campTick, campOf, partnerOf, MAX_CAMPS, REASONS } from './humans';
 import { nameOf } from './names';
 import { ageBodies } from './bodies';
@@ -71,6 +72,7 @@ export class Sim {
       if (ctx.tick % 120 === 0) campTick(ctx);
       if (ctx.tick % 24 === 0) ageBodies(ctx, 24);
       for (let i = 0; i < c.high; i++) if (c.alive[i]) { if (c.species[i] === HUMAN) stepHuman(ctx, i); else stepCreature(ctx, i); }
+      syncCarried(ctx);
       if (ctx.tick % 96 === 0) outbreakCheck(ctx);
       if (ctx.tick % 48 === 0) { immigrationCheck(ctx); this.history.record(ctx.tick, ctx.pop); }
     }
@@ -82,7 +84,7 @@ export class Sim {
     const mix = (v: number) => { h = Math.imul(h ^ (v | 0), 16777619) >>> 0; };
     mix(ctx.tick); mix(c.count);
     for (let i = 0; i < c.high; i++) if (c.alive[i]) {
-      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]);
+      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]); mix(Math.round(c.homeX[i] * 10));
     }
     const p = ctx.world.plant; for (let i = 0; i < p.length; i += 7) mix(Math.round(p[i] * 10000));
     const hu = ctx.humans;
