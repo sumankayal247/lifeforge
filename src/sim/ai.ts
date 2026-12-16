@@ -1,6 +1,7 @@
 import { SimContext } from './context';
 import { SPECIES, HUMAN, inBreedingWindow } from './species';
 import { groupDefended } from './humans';
+import { raiseAlarm, takeAlarm, herdPull, FLIGHT_DISTANCE } from './social';
 import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
@@ -102,7 +103,11 @@ export function decide(i: number, ctx: SimContext): Action {
     if (t >= 0) {
       const d = Math.hypot(c.x[t] - c.x[i], c.y[t] - c.y[i]), range = sense * (1 + 0.4 * vig) * naive;
       const fear = 1 - d / range;
-      consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold) * (0.55 + 0.45 * naive), c.x[t], c.y[t], t);
+      // a predator that is only walking about is watched; one that is rushing, or too close, is fled from
+      if (c.action[t] === Action.Hunt || d < FLIGHT_DISTANCE[c.species[i]] * (1.25 - 0.5 * bold)) {
+        consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold) * (0.55 + 0.45 * naive), c.x[t], c.y[t], t);
+        if (ctx.tick >= c.alarmCool[i]) raiseAlarm(ctx, i, c.x[t], c.y[t], 2);
+      } else consider(Action.Watch, 0.55 + 0.5 * fear, c.x[t], c.y[t], t);
       ctx.mem.remember(i, MEM_DANGER, c.x[t], c.y[t], 0.8);
     }
   }
@@ -126,6 +131,11 @@ export function decide(i: number, ctx: SimContext): Action {
       for (let k = 0; k < n; k++) { const m = ctx.scratch[k]; if (c.alive[m] && c.id[m] === c.parentIdA[i]) { consider(Action.Wander, 0.5, c.x[m], c.y[m]); break; } }
     }
   } else {
+    // armed people closing in: even a lion gives ground
+    const na = ctx.hash.query(c.x[i], c.y[i], 6, ctx.scratch2);
+    let armed = 0, ax = 0, ay = 0;
+    for (let k = 0; k < na; k++) { const j = ctx.scratch2[k]; if (c.alive[j] && c.species[j] === HUMAN && c.action[j] === Action.Defend) { armed++; ax += c.x[j]; ay += c.y[j]; } }
+    if (armed >= (c.species[i] === 2 ? 3 : 1)) consider(Action.Flee, 3, ax / armed, ay / armed);
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
     const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5);
     if (((eff > 0 && c.energy[i] < 0.8) || c.energy[i] < 0.92) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
@@ -143,6 +153,11 @@ export function decide(i: number, ctx: SimContext): Action {
         else { const m = ctx.mem.recall(i, MEM_FOOD); if (m) consider(Action.Hunt, eff * 1.2, m.x, m.y); else consider(Action.Wander, 0.3 + eff, tx, ty); }
       }
     }
+  }
+  // the pull of the group: drift back to the others when there is nothing more pressing
+  if (best === Action.Wander || best === Action.Rest) {
+    const herd = herdPull(ctx, i);
+    if (herd) consider(Action.Wander, bestU + 0.05, herd.x, herd.y);
   }
   // Mate
   const inSeason = inBreedingWindow(sp.breeding, seasonPhase(ctx.tick));
@@ -200,7 +215,10 @@ export function stepCreature(ctx: SimContext, i: number): void {
     const rg = sp.baseSense * senseMult(c, i) * 0.8 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)) * (0.6 + 0.4 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)));
     if (predatorBlockNear(ctx, i, rg) && nearestOf(ctx, i, sp.flees, rg) >= 0) need = true;
   }
-  if (need) decide(i, ctx);
+  if (takeAlarm(ctx, i) && c.action[i] !== Action.Flee) {
+    c.action[i] = Action.Flee; c.targetSlot[i] = -1; c.targetId[i] = 0;
+    c.tx[i] = c.alarmX[i]; c.ty[i] = c.alarmY[i]; c.nextDecide[i] = ctx.tick + 5; c.pause[i] = 0;
+  } else if (need) decide(i, ctx);
   act(ctx, i);
   if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   metabolize(ctx, i);

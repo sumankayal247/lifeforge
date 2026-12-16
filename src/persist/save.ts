@@ -6,7 +6,8 @@ import { HUMAN_FIELDS, CAMP_FIELDS, initForage } from '../sim/humans';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
-const VERSION = 4; // 3 added people, camps and wild food; 4 added stamina and pauses
+const VERSION = 5; // 3 added people, camps and wild food; 4 stamina and pauses; 5 alarm calls
+const CREATURE_FIELDS_V5 = ['alarmDue', 'alarmX', 'alarmY', 'alarmHops', 'alarmCool'] as const;
 /** per-creature arrays introduced after version 3; older saves keep the fresh defaults */
 const CREATURE_FIELDS_V4 = ['stamina', 'pause'] as const;
 const OLDEST_READABLE = 2; // version 2 worlds (animals only) still load
@@ -23,6 +24,7 @@ export function serialize(sim: Sim): ArrayBuffer {
   for (const f of WORLD_FIELDS) blobs.push({ name: 'w.' + f, arr: (w as unknown as Record<string, TA>)[f] });
   for (const f of CREATURE_FIELDS) blobs.push({ name: 'c.' + f, arr: (c as unknown as Record<string, TA>)[f] });
   for (const f of CREATURE_FIELDS_V4) blobs.push({ name: 'c.' + f, arr: c[f] });
+  for (const f of CREATURE_FIELDS_V5) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of WORLD_FIELDS_V3) blobs.push({ name: 'w.' + f, arr: w[f] });
   for (const f of HUMAN_FIELDS) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
   for (const f of CAMP_FIELDS) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
@@ -77,6 +79,7 @@ export function deserialize(buf: ArrayBuffer): Sim {
     for (const f of HUMAN_FIELDS) fill('h.' + f, ctx.humans[f]);
     for (const f of CAMP_FIELDS) fill('k.' + f, ctx.camps[f]);
   } else initForage(world, h.seed);
+  if (ver >= 5) for (const f of CREATURE_FIELDS_V5) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 4) for (const f of CREATURE_FIELDS_V4) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   for (const f of CREATURE_FIELDS) { const a = need('c.' + f); const dst = (c as any)[f] as TA; if (a.length !== dst.length) throw new SaveError('Creature data size does not match.'); (dst as any).set(a); }
   const free = Array.from(need('c.free') as Int32Array); let live = 0, maxId = 0;

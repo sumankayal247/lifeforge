@@ -7,6 +7,7 @@ import { MEM_FOOD, MEM_WATER } from './memory';
 import { die, tryMate, CAUSE_PREDATION } from './lifecycle';
 import { detectionRange } from './ai';
 import { FLAG_HURT } from './creatures';
+import { escapePoint } from './social';
 
 function waterAt(ctx: SimContext, x: number, y: number): boolean {
   const w = ctx.world; if (x < 0 || y < 0 || x >= w.w || y >= w.h) return true;
@@ -127,7 +128,15 @@ export function act(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Flee: {
-      if (slot >= 0) move(ctx, i, c.x[slot], c.y[slot], 1.0, true); else move(ctx, i, c.tx[i], c.ty[i], 0.8, true);
+      // (tx,ty) or the live slot is where the danger is; the animal picks its own way out
+      const e = escapePoint(ctx, i, slot >= 0 ? c.x[slot] : c.tx[i], slot >= 0 ? c.y[slot] : c.ty[i]);
+      move(ctx, i, e.x, e.y, 1.0);
+      break;
+    }
+    case Action.Watch: {
+      c.vx[i] = 0; c.vy[i] = 0;
+      if (slot >= 0) c.heading[i] = Math.atan2(c.y[slot] - c.y[i], c.x[slot] - c.x[i]);
+      if (slot < 0 || c.action[slot] === Action.Hunt) c.nextDecide[i] = ctx.tick;
       break;
     }
     case Action.Hunt: {

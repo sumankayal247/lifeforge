@@ -86,7 +86,7 @@ test('predators catch juveniles far more easily than adults', () => {
 });
 test('young animals notice a predator much later than adults (naive, small senses)', () => {
   const ctx = arena(); const adult = put(ctx, RABBIT, 24, 24, { energy: 0.6 }), young = put(ctx, RABBIT, 24, 30, { energy: 0.6 }); ctx.c.age[young] = 0;
-  put(ctx, LION, 30.5, 27, { energy: 0.9 }); rebuild(ctx);
+  const lion = put(ctx, LION, 30.5, 27, { energy: 0.9 }); ctx.c.action[lion] = Action.Hunt; rebuild(ctx);
   expect(decide(adult, ctx)).toBe(Action.Flee); // lion ~6.7 cells away: inside an adult's alert range
   expect(decide(young, ctx)).not.toBe(Action.Flee);
 });

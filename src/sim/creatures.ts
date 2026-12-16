@@ -20,6 +20,8 @@ export class Creatures {
   tx: Float32Array; ty: Float32Array;
   /** 1 rested .. 0 spent */ stamina: Float32Array;
   /** ticks left of standing still between moves */ pause: Uint8Array;
+  /** a warning heard from another animal: tick it arrives, where the danger is, how far it may still be passed on */
+  alarmDue: Uint32Array; alarmX: Float32Array; alarmY: Float32Array; alarmHops: Uint8Array; alarmCool: Uint32Array;
   targetSlot: Int32Array; targetId: Uint32Array;
   nextDecide: Uint32Array; cause: Uint8Array;
   /** committed dispersal trip lasts until this tick; 0 = none */ dispUntil: Uint32Array;
@@ -38,6 +40,7 @@ export class Creatures {
     this.gest = new Float32Array(n); this.mate = new Uint32Array(n);
     this.tx = new Float32Array(n); this.ty = new Float32Array(n);
     this.stamina = new Float32Array(n).fill(1); this.pause = new Uint8Array(n);
+    this.alarmDue = new Uint32Array(n); this.alarmX = new Float32Array(n); this.alarmY = new Float32Array(n); this.alarmHops = new Uint8Array(n); this.alarmCool = new Uint32Array(n);
     this.targetSlot = new Int32Array(n).fill(-1); this.targetId = new Uint32Array(n);
     this.nextDecide = new Uint32Array(n); this.cause = new Uint8Array(n); this.dispUntil = new Uint32Array(n);
     this.genes = new Uint8Array(n * GENE_COUNT * 2); this.sire = new Uint8Array(n * GENE_COUNT * 2);
@@ -51,7 +54,8 @@ export class Creatures {
     this.id[i] = this.nextId++; this.parentIdA[i] = 0; this.parentIdB[i] = 0;
     this.x[i] = x; this.y[i] = y; this.vx[i] = 0; this.vy[i] = 0; this.heading[i] = 0;
     this.energy[i] = 0.8; this.water[i] = 0.8; this.health[i] = 1; this.age[i] = 0;
-    this.gest[i] = 0; this.mate[i] = 0; this.stamina[i] = 1; this.pause[i] = 0; this.tx[i] = x; this.ty[i] = y;
+    this.gest[i] = 0; this.mate[i] = 0; this.stamina[i] = 1; this.pause[i] = 0;
+    this.alarmDue[i] = 0; this.alarmX[i] = 0; this.alarmY[i] = 0; this.alarmHops[i] = 0; this.alarmCool[i] = 0; this.tx[i] = x; this.ty[i] = y;
     this.targetSlot[i] = -1; this.targetId[i] = 0; this.nextDecide[i] = 0; this.cause[i] = 0; this.dispUntil[i] = 0;
     this.genes.fill(127, i * GENE_COUNT * 2, (i + 1) * GENE_COUNT * 2);
     this.count++;
