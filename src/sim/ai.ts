@@ -3,6 +3,7 @@ import { SPECIES, HUMAN, inBreedingWindow } from './species';
 import { groupDefended } from './humans';
 import { raiseAlarm, takeAlarm, herdPull, isHidden, FLIGHT_DISTANCE } from './social';
 import { nearestBody } from './bodies';
+import { unstick } from './pathing';
 import { vision, isDark } from './environment';
 
 /** How close (in cells) a hunter must creep before it rushes: lions charge from a few tens of metres (Schaller 1972), foxes pounce from closer. */
@@ -69,6 +70,21 @@ export function findWater(ctx: SimContext, i: number, sense: number): { x: numbe
 /** Without sight or memory of water, follow the moisture gradient (humid air and soil) at long range. */
 export function moistureScent(ctx: SimContext, i: number, sense: number): { x: number; y: number } {
   const c = ctx.c, w = ctx.world; let bx = c.x[i] + Math.cos(c.heading[i]) * 5, by = c.y[i] + Math.sin(c.heading[i]) * 5, best = -1;
+  // animals can smell fresh water from a long way off: follow it, a stretch at a time (damp air alone leads to the sea)
+  let at = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
+  if (w.freshDist[at] < 160) {
+    for (let n = 0; n < 12 && w.freshDist[at] > 0; n++) {
+      const x = at % w.w, y = (at / w.w) | 0;
+      let next = at;
+      if (x > 0 && w.freshDist[at - 1] < w.freshDist[next]) next = at - 1;
+      if (x < w.w - 1 && w.freshDist[at + 1] < w.freshDist[next]) next = at + 1;
+      if (y > 0 && w.freshDist[at - w.w] < w.freshDist[next]) next = at - w.w;
+      if (y < w.h - 1 && w.freshDist[at + w.w] < w.freshDist[next]) next = at + w.w;
+      if (next === at) break;
+      at = next;
+    }
+    return { x: (at % w.w) + 0.5, y: ((at / w.w) | 0) + 0.5 };
+  }
   const rot = (c.id[i] % RING_ANGLES) * 0.31;
   for (let r = 5; r <= sense * 3; r += 5) for (let k = 0; k < RING_ANGLES; k++) {
     const x = c.x[i] + Math.cos(k * 0.785 + rot) * r, y = c.y[i] + Math.sin(k * 0.785 + rot) * r;
@@ -216,6 +232,7 @@ export function decide(i: number, ctx: SimContext): Action {
   if (ctx.tick < c.dispUntil[i] && c.energy[i] > 0.3 && c.water[i] > 0.3 && Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 1.5) consider(Action.Wander, 0.95, c.tx[i], c.ty[i]);
   // Rest when comfortable (and at night)
   if (hunger < 0.4 && thirst < 0.4) consider(Action.Rest, isNight ? 0.42 : 0.16 + 0.1 * (1 - social) * 0, c.x[i], c.y[i]);
+  if (best === Action.Stalk && c.action[i] !== Action.Stalk) c.pause[i] = 0; // a new stalk starts its clock
   c.action[i] = best; c.tx[i] = tx; c.ty[i] = ty;
   if (tSlot >= 0) { c.targetSlot[i] = tSlot; c.targetId[i] = c.id[tSlot]; }
   const fast = best === Action.Flee || best === Action.Hunt || best === Action.Stalk;
@@ -254,6 +271,7 @@ export function stepCreature(ctx: SimContext, i: number): void {
     c.action[i] = Action.Flee; c.targetSlot[i] = -1; c.targetId[i] = 0;
     c.tx[i] = c.alarmX[i]; c.ty[i] = c.alarmY[i]; c.nextDecide[i] = ctx.tick + 5; c.pause[i] = 0;
   } else if (need) decide(i, ctx);
+  unstick(ctx, i);
   act(ctx, i);
   if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   metabolize(ctx, i);

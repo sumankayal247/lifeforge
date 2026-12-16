@@ -4,7 +4,7 @@ import { SpriteAtlas, Anim, FRAMES, RATE, BOX, GROUND, MID } from './sprites';
 import { SPECIES, HUMAN } from '../sim/species';
 import { Snapshot, SNAP_STRIDE } from '../sim/protocol';
 import { Action } from '../sim/actions';
-import { TreeAtlas, TREE_CELLS, TREE_BOX, TREE_GROUND } from './trees';
+import { TreeAtlas, TREE_CELLS, TREE_BOX, TREE_GROUND, canopyAlpha } from './trees';
 
 /** Draw layer, kept behind one small interface so a WebGL2 instanced renderer can replace it later. */
 /** width of the sprite box in world cells, per species (rabbit, deer, lion, fox) */
@@ -127,9 +127,10 @@ export class Renderer {
         const img = this.trees.get(kind, fl[q + 2] > 3, snap.season, fl[q + 4] > 0.15, (fl[q] * 7 + fl[q + 1] * 13) % 3);
         const sway = Math.sin(t * 1.3 + fl[q] * 0.7 + fl[q + 1]) * 0.018;
         g.setTransform(1, 0, sway, 1, p.x, p.y);
+        g.globalAlpha = canopyAlpha(kind, cam.zoom);
         g.drawImage(img, -(TREE_BOX / 2) * k, -TREE_GROUND * k, size, size);
       }
-      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1; g.setTransform(1, 0, 0, 1, 0, 0);
     };
     for (const e of near) {
       treesUpTo(e.y);

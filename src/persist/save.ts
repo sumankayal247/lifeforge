@@ -9,7 +9,8 @@ import { HUMAN_FIELDS, CAMP_FIELDS, initForage } from '../sim/humans';
 
 export class SaveError extends Error { constructor(msg: string) { super(msg); this.name = 'SaveError'; } }
 const MAGIC = 0x4752464c; // 'LFRG' little endian
-const VERSION = 9; // 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
+const CREATURE_FIELDS_V10 = ['anchorX', 'anchorY', 'anchorAt'] as const;
+const VERSION = 10; // 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
 const CREATURE_FIELDS_V8 = ['fat'] as const;
 const CREATURE_FIELDS_V7 = ['homeX', 'homeY'] as const;
 const CREATURE_FIELDS_V6 = ['bodySlot', 'bodyId'] as const;
@@ -36,6 +37,7 @@ export function serialize(sim: Sim): ArrayBuffer {
   for (const f of CREATURE_FIELDS_V7) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of CREATURE_FIELDS_V8) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of FLORA_FIELDS) blobs.push({ name: 'f.' + f, arr: ctx.flora[f] });
+  for (const f of CREATURE_FIELDS_V10) blobs.push({ name: 'c.' + f, arr: c[f] });
   for (const f of WORLD_FIELDS_V3) blobs.push({ name: 'w.' + f, arr: w[f] });
   for (const f of HUMAN_FIELDS) blobs.push({ name: 'h.' + f, arr: ctx.humans[f] });
   for (const f of CAMP_FIELDS) blobs.push({ name: 'k.' + f, arr: ctx.camps[f] });
@@ -98,6 +100,7 @@ export function deserialize(buf: ArrayBuffer): Sim {
     for (let s = 0; s < fl.meta[1]; s++) if (fl.id[s] && !(fl.cell[s] >= 0 && fl.cell[s] < h.w * h.h)) throw new SaveError('The save has a tree outside the map.');
     reindex(fl, world);
   } else initFlora(ctx.flora, world, h.seed); // worlds from before there were trees get their woods now
+  if (ver >= 10) for (const f of CREATURE_FIELDS_V10) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 8) for (const f of CREATURE_FIELDS_V8) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 7) for (const f of CREATURE_FIELDS_V7) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }
   if (ver >= 5) for (const f of CREATURE_FIELDS_V5) { const a = need('c.' + f); if (a.length !== c[f].length) throw new SaveError('Creature data size does not match.'); c[f].set(a as any); }

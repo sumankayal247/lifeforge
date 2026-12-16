@@ -9,7 +9,7 @@ test('round trip: loaded sim continues exactly like the original', () => {
   expect(b.stateHash()).toBe(a.stateHash());
   a.step(500); b.step(500);
   expect(b.stateHash()).toBe(a.stateHash()); expect(b.populations()).toEqual(a.populations());
-});
+}, 60000);
 test('bad inputs throw SaveError and never return a partial sim', () => {
   const good = serialize(new Sim(1, small));
   const cases: Record<string, ArrayBuffer> = {

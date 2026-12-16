@@ -14,11 +14,13 @@ export class World {
   forage: Float32Array; forageCap: Float32Array; midden: Float32Array;
   /** 1 where the water is sea water; derived from elevation and water, not stored in saves */
   salt: Uint8Array;
+  /** walking distance in cells to the nearest fresh water, 65535 if unknown or unreachable; derived, not stored */
+  freshDist: Uint16Array;
   constructor(w: number, h: number) {
     this.w = w; this.h = h; const n = w * h;
     this.elevation = new Float32Array(n); this.moisture = new Float32Array(n); this.temperature = new Float32Array(n);
     this.fertility = new Float32Array(n); this.plant = new Float32Array(n); this.nutrients = new Float32Array(n);
-    this.water = new Float32Array(n); this.danger = new Float32Array(n); this.wear = new Float32Array(n); this.soil = new Float32Array(n); this.carcass = new Float32Array(n); this.forage = new Float32Array(n); this.forageCap = new Float32Array(n); this.midden = new Float32Array(n); this.salt = new Uint8Array(n);
+    this.water = new Float32Array(n); this.danger = new Float32Array(n); this.wear = new Float32Array(n); this.soil = new Float32Array(n); this.carcass = new Float32Array(n); this.forage = new Float32Array(n); this.forageCap = new Float32Array(n); this.midden = new Float32Array(n); this.salt = new Uint8Array(n); this.freshDist = new Uint16Array(n).fill(65535);
   }
   idx(x: number, y: number): number { return y * this.w + x; }
   inBounds(x: number, y: number): boolean { return x >= 0 && y >= 0 && x < this.w && y < this.h; }

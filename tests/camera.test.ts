@@ -51,3 +51,11 @@ test('smooth zoom target clamps, and fit() cancels a zoom in progress', () => {
   const z = cam.zoom; cam.update(16);
   expect(cam.zoom).toBe(z);
 });
+
+import { canopyAlpha } from '../src/render/trees';
+test('tree canopies are solid from afar and fade as you zoom into a wood', () => {
+  expect(canopyAlpha(2, 8)).toBe(1);
+  expect(canopyAlpha(2, 23)).toBeLessThan(0.75);
+  expect(canopyAlpha(2, 40)).toBeLessThan(0.25);
+  expect(canopyAlpha(0, 40)).toBeGreaterThan(canopyAlpha(2, 40));
+});
