@@ -2,6 +2,10 @@ import { SimContext } from './context';
 import { SPECIES, HUMAN, inBreedingWindow } from './species';
 import { groupDefended } from './humans';
 import { raiseAlarm, takeAlarm, herdPull, FLIGHT_DISTANCE } from './social';
+import { nearestBody } from './bodies';
+
+/** How close (in cells) a hunter must creep before it rushes: lions charge from a few tens of metres (Schaller 1972), foxes pounce from closer. */
+export const RUSH = [0, 0, 3.2, 2.2, 0];
 import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
@@ -71,16 +75,6 @@ export function moistureScent(ctx: SimContext, i: number, sense: number): { x: n
   }
   return { x: bx, y: by };
 }
-function findCarcass(ctx: SimContext, i: number, sense: number): { x: number; y: number } | null {
-  const c = ctx.c, w = ctx.world; let best: { x: number; y: number } | null = null, bv = 0.04;
-  for (let r = 0; r <= sense; r += 2) for (let k = 0; k < (r === 0 ? 1 : RING_ANGLES); k++) {
-    const x = c.x[i] + COS[k] * r, y = c.y[i] + SIN[k] * r;
-    if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
-    const v = w.carcass[w.idx(Math.floor(x), Math.floor(y))] / (1 + 0.1 * r); if (v > bv) { bv = v; best = { x, y }; }
-  }
-  return best;
-}
-
 /** Utility AI: score each drive from needs, personality genes, memory and perception; pick the strongest. */
 export function decide(i: number, ctx: SimContext): Action {
   ctx.stats.decisions++;
@@ -104,10 +98,12 @@ export function decide(i: number, ctx: SimContext): Action {
       const d = Math.hypot(c.x[t] - c.x[i], c.y[t] - c.y[i]), range = sense * (1 + 0.4 * vig) * naive;
       const fear = 1 - d / range;
       // a predator that is only walking about is watched; one that is rushing, or too close, is fled from
-      if (c.action[t] === Action.Hunt || d < FLIGHT_DISTANCE[c.species[i]] * (1.25 - 0.5 * bold)) {
+      // a creeping stalker is much harder to notice
+      const creeping = c.action[t] === Action.Stalk ? 0.6 : 1;
+      if (c.action[t] === Action.Hunt || d < FLIGHT_DISTANCE[c.species[i]] * creeping * (1.25 - 0.5 * bold)) {
         consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold) * (0.55 + 0.45 * naive), c.x[t], c.y[t], t);
         if (ctx.tick >= c.alarmCool[i]) raiseAlarm(ctx, i, c.x[t], c.y[t], 2);
-      } else consider(Action.Watch, 0.55 + 0.5 * fear, c.x[t], c.y[t], t);
+      } else if (creeping === 1) consider(Action.Watch, 0.55 + 0.5 * fear, c.x[t], c.y[t], t);
       ctx.mem.remember(i, MEM_DANGER, c.x[t], c.y[t], 0.8);
     }
   }
@@ -140,17 +136,23 @@ export function decide(i: number, ctx: SimContext): Action {
     const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5);
     if (((eff > 0 && c.energy[i] < 0.8) || c.energy[i] < 0.92) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
       const kinds = hunger > 0.65 ? sp.hunts : sp.hunts.filter(k => SPECIES[k].mass >= 0.12 * sp.mass); // prey much smaller than the hunter is not worth a chase unless starving (lions skip rabbits, foxes take them)
+      // meat already on the ground beats a hunt: both lions and foxes scavenge
+      const meal = nearestBody(ctx, c.x[i], c.y[i], sense * 1.5, b => ctx.bodies.meat[b] > 0.03 && ctx.bodies.species[b] !== c.species[i] && ctx.bodies.species[b] !== HUMAN);
+      if (meal >= 0) {
+        const before = best;
+        consider(Action.Feed, 0.9 + hunger * 2.5, ctx.bodies.x[meal], ctx.bodies.y[meal]);
+        if (best === Action.Feed && before !== Action.Feed) { c.bodySlot[i] = meal; c.bodyId[i] = ctx.bodies.id[meal]; }
+      }
       const prey = kinds.length ? nearestOf(ctx, i, kinds, sense, true) : -1;
       if (prey >= 0) {
         const dist = Math.hypot(c.x[prey] - c.x[i], c.y[prey] - c.y[i]);
-        consider(Action.Hunt, eff * 3 + 0.2, c.x[prey], c.y[prey], prey);
+        const how = dist > RUSH[c.species[i]] ? Action.Stalk : Action.Hunt;
+        consider(how, eff * 3 + 0.2, c.x[prey], c.y[prey], prey);
         // opportunistic hunting: predators take easy prey that is right in front of them even when not starving
-        if (eff <= 0 && dist < sense * 0.35 && c.energy[i] < 0.92) consider(Action.Hunt, 0.5, c.x[prey], c.y[prey], prey);
+        if (eff <= 0 && dist < sense * 0.35 && c.energy[i] < 0.92) consider(how, 0.5, c.x[prey], c.y[prey], prey);
       }
-      else {
-        const car = findCarcass(ctx, i, sense);
-        if (car) consider(Action.Hunt, eff * 2.6 + 0.2, car.x, car.y);
-        else { const m = ctx.mem.recall(i, MEM_FOOD); if (m) consider(Action.Hunt, eff * 1.2, m.x, m.y); else consider(Action.Wander, 0.3 + eff, tx, ty); }
+      else if (meal < 0) {
+        const m = ctx.mem.recall(i, MEM_FOOD); if (m) consider(Action.Hunt, eff * 1.2, m.x, m.y); else consider(Action.Wander, 0.3 + eff, tx, ty);
       }
     }
   }
@@ -190,7 +192,7 @@ export function decide(i: number, ctx: SimContext): Action {
   if (hunger < 0.4 && thirst < 0.4) consider(Action.Rest, isNight ? 0.42 : 0.16 + 0.1 * (1 - social) * 0, c.x[i], c.y[i]);
   c.action[i] = best; c.tx[i] = tx; c.ty[i] = ty;
   if (tSlot >= 0) { c.targetSlot[i] = tSlot; c.targetId[i] = c.id[tSlot]; }
-  const fast = best === Action.Flee || best === Action.Hunt;
+  const fast = best === Action.Flee || best === Action.Hunt || best === Action.Stalk;
   c.nextDecide[i] = ctx.tick + (fast ? 4 : 8 + (c.id[i] % 9));
   return best;
 }
@@ -208,7 +210,7 @@ export function stepCreature(ctx: SimContext, i: number): void {
   const c = ctx.c; if (!c.alive[i]) return;
   let need = ctx.tick >= c.nextDecide[i];
   const a = c.action[i];
-  if (!need && (a === Action.Hunt || a === Action.Mate || a === Action.Flee) && c.targetSlot[i] >= 0 && c.resolve(c.targetSlot[i], c.targetId[i]) < 0) need = true;
+  if (!need && (a === Action.Hunt || a === Action.Stalk || a === Action.Mate || a === Action.Flee) && c.targetSlot[i] >= 0 && c.resolve(c.targetSlot[i], c.targetId[i]) < 0) need = true;
   // cheap threat scan for prey every 4 ticks (event: predator appeared)
   if (!need && SPECIES[c.species[i]].flees.length && a !== Action.Flee && ((ctx.tick + c.id[i]) & 3) === 0) {
     const sp = SPECIES[c.species[i]];

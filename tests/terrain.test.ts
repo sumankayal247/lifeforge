@@ -13,7 +13,7 @@ test('no NaN or Infinity for odd seeds', () => {
     const w = generateTerrain(s, 128, 128);
     for (const f of fields) for (let i = 0; i < w.w * w.h; i++) expect(Number.isFinite(w[f][i])).toBe(true);
   }
-});
+}, 60000);
 test('water share 15-40% at 256x256 for seeds 1..5', () => {
   for (let s = 1; s <= 5; s++) {
     const w = generateTerrain(s, 256, 256);

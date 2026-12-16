@@ -81,11 +81,11 @@ export class Renderer {
         let mx = (x - L.x) * follow, my = (y - L.y) * follow;
         if (Math.abs(x - L.x) > 6 || Math.abs(y - L.y) > 6) { L.x = x; L.y = y; mx = my = 0; } else { L.x += mx; L.y += my; }
         const step = Math.hypot(mx, my), speed = (step / dt) * 1000; // cells per second on screen
-        if (Math.abs(mx) > step * 0.3 && speed > 0.15) L.face = mx < 0 ? -1 : 1; // only turn round for real sideways travel
+        if (Math.abs(mx) > step * 0.3 && speed > 0.01) L.face = mx < 0 ? -1 : 1; // only turn round for real sideways travel
         L.phase += Math.min(step / STRIDE_CELLS[sp], (dt / 1000) * 3.5);
         L.seen = this.frameNo;
         const p = cam.worldToScreen(L.x, L.y);
-        near.push({ o, x: p.x, y: p.y, look: L, moving: speed > 0.2 || (moving && speed > 0.08), speed });
+        near.push({ o, x: p.x, y: p.y, look: L, moving: moving && speed > 0.012, speed });
       }
       else if (sp === HUMAN) { // people stay easy to find from far away
         const r = Math.max(2.6, cam.zoom * 0.55); g.fillStyle = def.color; g.strokeStyle = '#fff'; g.lineWidth = 1;
@@ -96,6 +96,7 @@ export class Renderer {
       }
       if (id === this.selected) ring = { x: s.x, y: s.y, r: Math.max(8, SPRITE_CELLS[sp] * cam.zoom * (juvenile ? 0.21 : 0.32)) };
     }
+    this.drawBodies(snap, cam);
     this.drawCamps(snap, cam, t);
     if (ring) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.ellipse(ring.x, ring.y, ring.r, ring.r * 0.4, 0, 0, 7); g.stroke(); }
     near.sort((p, q) => p.y - q.y); // animals lower on screen stand in front
@@ -103,15 +104,16 @@ export class Renderer {
       const o = e.o, id = data[o], sp = data[o + 4], act = data[o + 5], raw = data[o + 6], def = SPECIES[sp];
       const ageShare = data[o + 7] / (def.adultAge / def.maxAge), young = ageShare < 1;
       const anim: Anim = e.moving ? (act === Action.Flee || act === Action.Hunt ? 'run' : 'walk')
-        : act === Action.Rest ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build ? 'eat' : 'stand';
+        : act === Action.Rest || act === Action.Mourn ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build || act === Action.Feed || act === Action.Butcher ? 'eat' : 'stand';
       const tool = sp !== HUMAN ? 0 : act === Action.Hunt || act === Action.Defend ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
       const frames = FRAMES[anim], cycle = anim === 'walk' || anim === 'run' ? e.look.phase : t * RATE[anim] + id * 0.618;
       const frame = Math.floor(cycle * frames) % frames;
       const size = SPRITE_CELLS[sp] * cam.zoom * (young ? 0.5 + 0.35 * ageShare : 1), k = size / BOX;
       const img = this.atlas.get(sp, (raw & 64) !== 0, young, anim, frame, tool, id);
       if (!img) { g.fillStyle = def.color; g.beginPath(); g.arc(e.x, e.y, Math.max(2, size * 0.08), 0, 7); g.fill(); continue; }
-      if (e.look.face < 0) {
-        g.setTransform(-1, 0, 0, 1, e.x, e.y);
+      const crouch = act === Action.Stalk ? 0.72 : 1; // belly to the ground
+      if (e.look.face < 0 || crouch !== 1) {
+        g.setTransform(e.look.face, 0, 0, crouch, e.x, e.y);
         g.drawImage(img, -MID * k, -GROUND * k, size, size);
         g.setTransform(1, 0, 0, 1, 0, 0);
       } else g.drawImage(img, e.x - MID * k, e.y - GROUND * k, size, size);
@@ -123,6 +125,40 @@ export class Renderer {
     if (this.frameNo % 90 === 0) for (const [id, L] of this.looks) if (this.frameNo - L.seen > 90) this.looks.delete(id);
     this.weather(snap, cam);
     this.frameMs = performance.now() - t0;
+  }
+  /** the dead: whole at first, then picked to the ribs, then bones; buried people get a mound and stones */
+  private drawBodies(snap: Snapshot, cam: Camera): void {
+    const g = this.g, b = snap.bodies, z = cam.zoom;
+    if (!b || z < 6) return;
+    for (let k = 0; k < b.length; k += 6) {
+      const sp = b[k + 2], meat = b[k + 3], age = b[k + 4], buried = b[k + 5], p = cam.worldToScreen(b[k], b[k + 1]);
+      const size = SPRITE_CELLS[sp] * z;
+      if (p.x < -size || p.y < -size || p.x > this.canvas.width + size || p.y > this.canvas.height + size) continue;
+      if (buried) {
+        g.fillStyle = '#7a6044'; g.beginPath(); g.ellipse(p.x, p.y, size * 0.26, size * 0.1, 0, Math.PI, 0); g.fill();
+        g.fillStyle = '#a7a39a';
+        for (let q = 0; q < 5; q++) { g.beginPath(); g.ellipse(p.x + (q - 2) * size * 0.095, p.y - size * (0.02 + 0.055 * (2 - Math.abs(q - 2)) / 2), size * 0.04, size * 0.028, 0, 0, 7); g.fill(); }
+        continue;
+      }
+      const fresh = sp === HUMAN ? age < 240 : meat > 0.45 && age < 240;
+      if (fresh) {
+        const img = this.atlas.get(sp, false, false, 'rest', 0);
+        if (!img) continue;
+        const s = size / BOX;
+        g.save(); g.translate(p.x, p.y); g.scale(1, 0.62); g.globalAlpha = 0.92;
+        g.drawImage(img, -MID * s, -GROUND * s, size, size);
+        g.globalCompositeOperation = 'multiply'; g.restore();
+        if (sp !== HUMAN) { g.fillStyle = `rgba(150,20,15,${0.25 + 0.5 * (1 - meat)})`; g.beginPath(); g.ellipse(p.x, p.y, size * 0.2, size * 0.06, 0, 0, 7); g.fill(); }
+      } else {
+        const bare = meat < 0.12 || age > 600, w = size * 0.3;
+        if (!bare) { g.fillStyle = 'rgba(140,30,25,.8)'; g.beginPath(); g.ellipse(p.x, p.y - w * 0.12, w * 0.75, w * 0.3, 0, 0, 7); g.fill(); }
+        g.strokeStyle = bare ? '#e9e4d4' : '#dccfb8'; g.lineWidth = Math.max(1, size * 0.018);
+        g.beginPath(); g.moveTo(p.x - w * 0.7, p.y); g.lineTo(p.x + w * 0.6, p.y);
+        for (let q = 0; q < 5; q++) { const x = p.x - w * 0.45 + q * w * 0.22; g.moveTo(x, p.y); g.quadraticCurveTo(x + w * 0.05, p.y - w * 0.55, x + w * 0.2, p.y - w * 0.08); }
+        g.stroke();
+        g.fillStyle = g.strokeStyle; g.beginPath(); g.ellipse(p.x + w * 0.82, p.y - w * 0.08, w * 0.22, w * 0.15, 0.2, 0, 7); g.fill();
+      }
+    }
   }
   private bubble(x: number, y: number, r: number, text: string): void {
     const g = this.g;

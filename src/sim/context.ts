@@ -7,10 +7,11 @@ import { AncestryLog, randomGenome } from './genetics';
 import { EventLog } from './events';
 import { SPECIES, RABBIT } from './species';
 import { Humans, Camps } from './humans';
+import { Bodies } from './bodies';
 
 export interface SimContext {
   world: World; c: Creatures; hash: SpatialHash; rng: Rng; tick: number;
-  mem: Memory; anc: AncestryLog; events: EventLog; humans: Humans; camps: Camps;
+  mem: Memory; anc: AncestryLog; events: EventLog; humans: Humans; camps: Camps; bodies: Bodies;
   scratch: Int32Array;
   /** second query buffer, for checks made while a caller is still reading `scratch` */ scratch2: Int32Array;
   /** 0 winter .. 1 midsummer, updated once per tick */ warm: number;
@@ -25,7 +26,7 @@ export interface SimContext {
 export function makeContext(world: World, capacity: number, rng: Rng): SimContext {
   return {
     world, c: new Creatures(capacity), hash: new SpatialHash(world.w, world.h, 8), rng, tick: 0,
-    mem: new Memory(capacity, 4), anc: new AncestryLog(1 << 16), events: new EventLog(50000), humans: new Humans(capacity), camps: new Camps(),
+    mem: new Memory(capacity, 4), anc: new AncestryLog(1 << 16), events: new EventLog(50000), humans: new Humans(capacity), camps: new Camps(), bodies: new Bodies(),
     scratch: new Int32Array(4096), scratch2: new Int32Array(512), warm: 0.5, predGrid: new Uint16Array(Math.ceil(world.w / 8) * Math.ceil(world.h / 8)), predW: Math.ceil(world.w / 8), pop: new Int32Array(SPECIES.length), everLived: new Uint8Array(SPECIES.length), extinctAt: new Int32Array(SPECIES.length).fill(-1), starveCount: new Int32Array(SPECIES.length), starveWindow: new Int32Array(SPECIES.length),
     stats: { decisions: 0, births: 0, deaths: 0, attacks: 0, kills: 0 }, params: { mutation: 0.06, transmissibility: 0.012, diseaseOn: true, immigrationDelay: 4320, autoImmigration: false },
   };
