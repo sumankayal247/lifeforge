@@ -3,7 +3,7 @@ import { Rng } from './rng';
 import { makeContext, spawnCreature, SimContext } from './context';
 import { growPlants, weather, decayFields, PLANT_STRIDE, rainfall, seasonPhase, TICKS_PER_DAY } from './plants';
 import { SPECIES, RABBIT, DEER, LION, FOX, HUMAN } from './species';
-import { syncCarried } from './humans';
+import { syncCarried, newcomerTick } from './humans';
 import { initForage, growForage, foundBand, stepHuman, campTick, campOf, partnerOf, MAX_CAMPS, REASONS } from './humans';
 import { nameOf } from './names';
 import { ageBodies } from './bodies';
@@ -79,6 +79,7 @@ export class Sim {
       for (let i = 0; i < c.high; i++) if (c.alive[i]) { if (c.species[i] === HUMAN) stepHuman(ctx, i); else stepCreature(ctx, i); }
       syncCarried(ctx);
       visitTick(ctx);
+      if (ctx.tick % 240 === 0) newcomerTick(ctx);
       if (ctx.tick % 96 === 0) outbreakCheck(ctx);
       if (ctx.tick % 48 === 0) { immigrationCheck(ctx); this.history.record(ctx.tick, ctx.pop); }
     }

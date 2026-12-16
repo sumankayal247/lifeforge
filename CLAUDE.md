@@ -42,3 +42,7 @@ starving or leaving when prey is gone, migration toward food and water. Total ex
 ## Lions are visitors (user, 2026-12-16)
 The map is ~26 km2 and a pride's range is 50-200 km2, so lions walk in from outside, hunt for days or weeks, and walk out
 again (src/sim/visitors.ts). This is the one approved exception to "immigration is God-mode only". They do not breed on the map.
+
+## Outsiders marry in (user, 2026-12-16)
+Second approved exception to "immigration is God-mode only": when a grown, single person has nobody unrelated to pair with,
+a young adult from another band may occasionally walk in (`newcomerTick` in src/sim/humans.ts). Never to a band that has died out.

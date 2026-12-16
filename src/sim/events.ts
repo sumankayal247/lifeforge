@@ -1,4 +1,4 @@
-export enum EventKind { Birth, Death, Extinction, Migration, Famine, Drought, Outbreak, HumanBirth, HumanDeath, Couple, CampFounded, CampMoved, Garden }
+export enum EventKind { Birth, Death, Extinction, Migration, Famine, Drought, Outbreak, HumanBirth, HumanDeath, Couple, CampFounded, CampMoved, Garden, Newcomer }
 export interface SimEvent { tick: number; kind: EventKind; species: number; a: number; b: number; x: number; y: number; importance: number; count: number }
 
 /** Ring buffer of world events. Bursts of births/deaths in one area and season-week merge into one event with a count. */

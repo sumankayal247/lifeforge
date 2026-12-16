@@ -7,10 +7,10 @@ const kindsIn = (tab: string) => Object.values(K).filter((k): k is K => typeof k
 
 test('each tab shows the right kinds of event', () => {
   expect(TABS).toEqual(['All', 'People', 'Deaths', 'Births', 'Major']);
-  expect(kindsIn('People')).toEqual(['CampFounded', 'CampMoved', 'Couple', 'Garden', 'HumanBirth', 'HumanDeath']);
+  expect(kindsIn('People')).toEqual(['CampFounded', 'CampMoved', 'Couple', 'Garden', 'HumanBirth', 'HumanDeath', 'Newcomer']);
   expect(kindsIn('Deaths')).toEqual(['Death', 'HumanDeath']);
   expect(kindsIn('Births')).toEqual(['Birth', 'HumanBirth']);
-  expect(kindsIn('Major')).toEqual(['CampFounded', 'CampMoved', 'Drought', 'Extinction', 'Famine', 'Garden', 'Migration', 'Outbreak']);
+  expect(kindsIn('Major')).toEqual(['CampFounded', 'CampMoved', 'Drought', 'Extinction', 'Famine', 'Garden', 'Migration', 'Newcomer', 'Outbreak']);
   expect(kindsIn('All').length).toBe(Object.values(K).filter(k => typeof k === 'number').length);
 });
 test('a flood of rabbit deaths does not push the rare events out of their tabs', () => {

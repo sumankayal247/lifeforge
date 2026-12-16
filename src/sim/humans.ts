@@ -34,14 +34,14 @@ export const TRAIT_NAMES = ['curiosity', 'caution', 'generosity', 'industry', 's
 
 export enum Reason {
   Idle, Flee, Thirsty, EatPack, EatStore, GoEat, Mother, HaulFull, Court, Night, Hunt, Gather, Build, Explore, Starving,
-  Talk, Defend, Rescue, Butcher, Mourn, Carried, Learn, Helpless,
+  Talk, Defend, Rescue, Butcher, Mourn, Carried, Learn, Helpless, Party, Pair, Midday, Evening, Arriving,
 }
 export const REASONS = [
   'taking it easy', 'running from a lion', 'thirsty, going to water', 'hungry, eating what they carry', 'hungry, eating from the camp store',
   'hungry, walking home to eat', 'too young to be alone, staying by their mother', 'pack is full, carrying food home', 'looking for their partner',
   'settling down for the night', 'the camp needs meat, stalking prey', 'the camp needs food, gathering', 'working on the shelters',
   'curious, looking around', 'hungry and the store is empty, searching for food',
-  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family', 'cutting up a kill to carry home', 'someone they love has died', 'being carried', 'out with the grown-ups, learning to gather', 'a baby with nobody to nurse them',
+  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family', 'cutting up a kill to carry home', 'someone they love has died', 'being carried', 'out with the grown-ups, learning to gather', 'a baby with nobody to nurse them', 'out gathering with the other women', 'hunting as a pair', 'resting through the heat of the day', 'heading home before dark', 'from another band, coming to join this camp',
 ];
 
 export class Humans {
@@ -54,6 +54,7 @@ export class Humans {
   traits: Uint8Array; reason: Uint8Array;
   /** body of someone being mourned (slot + body id) and until when */
   griefSlot: Int32Array; griefId: Uint32Array; griefUntil: Uint32Array;
+  /** for someone who walked in from another band: the tick they are settled enough to pair up; 0 otherwise */ joinUntil: Uint32Array;
   /** who looks after this child right now (slot + creature id) */
   carerSlot: Int32Array; carerId: Uint32Array;
   constructor(n: number) {
@@ -64,10 +65,10 @@ export class Humans {
     this.nurseSlot = new Int32Array(n); this.nurseId = new Uint32Array(n); this.nurseUntil = new Uint32Array(n);
     this.traits = new Uint8Array(n * 5); this.reason = new Uint8Array(n);
     this.griefSlot = new Int32Array(n).fill(-1); this.griefId = new Uint32Array(n); this.griefUntil = new Uint32Array(n);
-    this.carerSlot = new Int32Array(n).fill(-1); this.carerId = new Uint32Array(n);
+    this.carerSlot = new Int32Array(n).fill(-1); this.carerId = new Uint32Array(n); this.joinUntil = new Uint32Array(n);
   }
 }
-export const HUMAN_FIELDS = ['owner', 'partnerSlot', 'partnerId', 'kin', 'sireKin', 'campSlot', 'campId', 'carry', 'skill', 'nurseSlot', 'nurseId', 'nurseUntil', 'traits', 'reason', 'griefSlot', 'griefId', 'griefUntil', 'carerSlot', 'carerId'] as const;
+export const HUMAN_FIELDS = ['owner', 'partnerSlot', 'partnerId', 'kin', 'sireKin', 'campSlot', 'campId', 'carry', 'skill', 'nurseSlot', 'nurseId', 'nurseUntil', 'traits', 'reason', 'griefSlot', 'griefId', 'griefUntil', 'carerSlot', 'carerId', 'joinUntil'] as const;
 
 export const MAX_CAMPS = 160;
 export class Camps {
@@ -76,11 +77,12 @@ export class Camps {
   store = new Float32Array(MAX_CAMPS); hut = new Float32Array(MAX_CAMPS);
   residents = new Uint32Array(MAX_CAMPS); settledAt = new Uint32Array(MAX_CAMPS);
   garden = new Uint8Array(MAX_CAMPS);
+  /** earliest tick another outsider may come to this camp */ joinAt = new Uint32Array(MAX_CAMPS);
   /** the waterhole everyone at the camp knows (-1 if there is none) */
   wx = new Float32Array(MAX_CAMPS).fill(-1); wy = new Float32Array(MAX_CAMPS).fill(-1);
   /** [0] = next camp id */ meta = new Uint32Array([1]);
 }
-export const CAMP_FIELDS = ['id', 'x', 'y', 'store', 'hut', 'residents', 'settledAt', 'garden', 'wx', 'wy', 'meta'] as const;
+export const CAMP_FIELDS = ['id', 'x', 'y', 'store', 'hut', 'residents', 'settledAt', 'garden', 'wx', 'wy', 'joinAt', 'meta'] as const;
 
 /** Edible wild food (tubers, nuts, berries): patchy, and separate from the grass that deer and rabbits eat. */
 export function initForage(world: World, seed: number): void {
@@ -108,7 +110,7 @@ export function foundCamp(ctx: SimContext, x: number, y: number): number {
   const k = ctx.camps, w = ctx.world;
   for (let s = 0; s < MAX_CAMPS; s++) if (k.id[s] === 0) {
     k.id[s] = k.meta[0]++; k.x[s] = w.clampX(x); k.y[s] = w.clampY(y);
-    k.store[s] = 0; k.hut[s] = 0; k.residents[s] = 0; k.settledAt[s] = ctx.tick; k.garden[s] = 0;
+    k.store[s] = 0; k.hut[s] = 0; k.residents[s] = 0; k.settledAt[s] = ctx.tick; k.garden[s] = 0; k.joinAt[s] = 0;
     findWaterhole(ctx, s);
     return s;
   }
@@ -137,7 +139,7 @@ export function spawnHuman(ctx: SimContext, x: number, y: number, age: number, s
   h.campSlot[i] = camp; h.campId[i] = camp >= 0 ? ctx.camps.id[camp] : 0;
   h.carry[i] = 0; h.skill[i] = Math.min(1, age / Y / 35);
   h.nurseSlot[i] = -1; h.nurseId[i] = 0; h.nurseUntil[i] = 0; h.reason[i] = 0;
-  h.griefSlot[i] = -1; h.griefId[i] = 0; h.griefUntil[i] = 0; h.carerSlot[i] = -1; h.carerId[i] = 0;
+  h.griefSlot[i] = -1; h.griefId[i] = 0; h.griefUntil[i] = 0; h.carerSlot[i] = -1; h.carerId[i] = 0; h.joinUntil[i] = 0;
   for (let t = 0; t < 5; t++) h.traits[i * 5 + t] = Math.max(0, Math.min(255, Math.round(128 + ctx.rng.gauss() * 55)));
   if (camp >= 0) ctx.camps.residents[camp]++;
   return i;
@@ -230,6 +232,7 @@ export function conceive(ctx: SimContext, a: number, b: number): boolean {
   if (fy < 16 || fy > 45 || c.age[m] < 16 * Y || c.gest[f] !== 0 || c.energy[f] < 0.45) return false;
   if (h.nurseId[f] && ctx.tick < h.nurseUntil[f] && c.resolve(h.nurseSlot[f], h.nurseId[f]) >= 0) return false;
   if (areKin(ctx, f, m)) return false;
+  if (ctx.tick < h.joinUntil[f] || ctx.tick < h.joinUntil[m]) return false; // still a guest
   const pf = partnerOf(ctx, f), pm = partnerOf(ctx, m);
   if ((pf >= 0 && pf !== m) || (pm >= 0 && pm !== f)) return false;
   if (pf < 0) { pairUp(ctx, f, m); ctx.events.push(ctx.tick, EventKind.Couple, HUMAN, c.id[f], c.id[m], c.x[f], c.y[f], 4); }
@@ -407,10 +410,13 @@ export function decideHuman(ctx: SimContext, i: number): Action {
   if (years >= 16 && c.gest[i] === 0 && c.energy[i] > 0.6 && (c.sex[i] === 1 || (years <= 45 && !(h.nurseId[i] && ctx.tick < h.nurseUntil[i] && c.resolve(h.nurseSlot[i], h.nurseId[i]) >= 0)))) {
     let mate = partnerOf(ctx, i);
     if (mate >= 0 && c.sex[i] === 1 && !mayConceive(ctx, mate)) mate = -2;
-    if (mate === -1) mate = findNear(ctx, i, 45, j => c.species[j] === HUMAN && c.sex[j] !== c.sex[i] && c.age[j] >= 16 * Y && (c.sex[i] === 0 || mayConceive(ctx, j)) && partnerOf(ctx, j) < 0 && Math.abs(c.age[j] - c.age[i]) < 15 * Y && !areKin(ctx, i, j));
+    if (ctx.tick < h.joinUntil[i]) mate = -2;
+    if (mate === -1) mate = findNear(ctx, i, 45, j => c.species[j] === HUMAN && c.sex[j] !== c.sex[i] && c.age[j] >= 16 * Y && ctx.tick >= h.joinUntil[j] && (c.sex[i] === 0 || mayConceive(ctx, j)) && partnerOf(ctx, j) < 0 && Math.abs(c.age[j] - c.age[i]) < 15 * Y && !areKin(ctx, i, j));
     if (mate >= 0 && c.gest[mate] === 0 && ctx.rng.next() < 0.12) return go(Action.Mate, Reason.Court, c.x[mate], c.y[mate], mate, 20);
   }
   const hour = ctx.tick % 24, clock = hour / 24, night = hour >= 21 || hour < 5;
+  if (hour >= 18 && hour < 21 && toCamp > 9 && camp >= 0 && hunger < 0.65) return go(Action.Haul, ctx.tick < h.joinUntil[i] ? Reason.Arriving : Reason.Evening, cx, cy);
+  if (ctx.tick < h.joinUntil[i] && toCamp > 15 && camp >= 0) return go(Action.Haul, Reason.Arriving, cx, cy);
   // night is for sleeping: get back to camp and stay there unless hunger or thirst is serious
   if (night && thirst < 0.6 && hunger < 0.65) return toCamp > 9 && camp >= 0 ? go(Action.Haul, Reason.Night, cx, cy) : go(Action.Rest, Reason.Night, cx, cy, -1, 6);
   // talk: a little during the day, a lot in the evening by the fire (Wiessner 2014)
@@ -424,6 +430,9 @@ export function decideHuman(ctx: SimContext, i: number): Action {
 
   const people = camp >= 0 ? Math.max(1, ctx.camps.residents[camp]) : 1;
   const perHead = camp >= 0 ? ctx.camps.store[camp] / people : 0;
+  if (hour >= 11 && hour < 15 && perHead >= 2.5 && hunger < 0.5 && camp >= 0 && years >= 15) {
+    return toCamp > 9 ? go(Action.Haul, Reason.Midday, cx, cy) : go(Action.Rest, Reason.Midday, cx, cy, -1, 4);
+  }
   if (perHead < 2.5 && hour >= 6 && hour < 18 && years >= 14 && h.carry[i] < CARRY_MAX * 0.5) {
     // a kill within a day's walk gets butchered and carried home before anything else
     const b = nearestBody(ctx, c.x[i], c.y[i], 45, k => ctx.bodies.species[k] === DEER && ctx.bodies.meat[k] > 0.3 && ctx.bodies.age[k] < 120 && canWalkTo(ctx, i, ctx.bodies.x[k], ctx.bodies.y[k]));
@@ -431,8 +440,27 @@ export function decideHuman(ctx: SimContext, i: number): Action {
   }
   if (perHead < 4 || hunger > 0.4) {
     if (years >= 15 && (c.sex[i] === 1 || h.traits[i * 5 + Trait.Curiosity] > 215) && perHead < 2.5) {
+      // men hunt in pairs: if another man from camp is already after something, go with him
+      const mate = findNear(ctx, i, 35, j => c.species[j] === HUMAN && c.sex[j] === 1 && c.action[j] === Action.Hunt && campOf(ctx, j) === camp);
+      if (mate >= 0) {
+        const game = c.resolve(c.targetSlot[mate], c.targetId[mate]);
+        if (game >= 0 && c.action[game] !== Action.Underground) return go(Action.Hunt, Reason.Pair, c.x[game], c.y[game], game, 10);
+      }
       const prey = findNear(ctx, i, sense * 1.6, j => (c.species[j] === DEER || c.species[j] === RABBIT) && c.action[j] !== Action.Underground);
       if (prey >= 0) return go(Action.Hunt, Reason.Hunt, c.x[prey], c.y[prey], prey, 10);
+    }
+    if (c.sex[i] === 0 && years >= 15 && hunger < 0.6) {
+      // women gather in parties: follow whichever woman from camp set out first
+      let lead = -1;
+      const n = ctx.hash.query(c.x[i], c.y[i], 45, ctx.scratch);
+      for (let q = 0; q < n; q++) {
+        const j = ctx.scratch[q];
+        if (c.alive[j] && c.species[j] === HUMAN && c.sex[j] === 0 && c.age[j] >= 15 * Y && c.action[j] === Action.Gather && campOf(ctx, j) === camp && (lead < 0 || c.id[j] < c.id[lead])) lead = j;
+      }
+      if (lead >= 0 && lead !== i && c.id[lead] < c.id[i]) {
+        const id = c.id[i];
+        return go(Action.Gather, Reason.Party, w_clampX(ctx, c.tx[lead] + (id % 5) - 2), w_clampY(ctx, c.ty[lead] + ((id >> 2) % 5) - 2));
+      }
     }
     const f = bestForage(ctx, i, sense * (1.5 + curiosity));
     if (f.v > 0.03) return go(Action.Gather, hunger > 0.7 ? Reason.Starving : Reason.Gather, f.x, f.y);
@@ -728,5 +756,51 @@ export function campTick(ctx: SimContext): void {
       for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN && campOf(ctx, i) === s) c.nextDecide[i] = ctx.tick;
       ctx.events.push(ctx.tick, EventKind.CampMoved, HUMAN, k.id[s], n, bx, by, 8);
     }
+  }
+}
+
+const w_clampX = (ctx: SimContext, x: number) => ctx.world.clampX(x), w_clampY = (ctx: SimContext, y: number) => ctx.world.clampY(y);
+
+/**
+ * Bands are not closed. When someone at a camp is grown, single and has nobody unrelated they could marry, a young
+ * adult from another band may walk in. Occasional, at most one a year to a camp, and never to a band that has died out.
+ * Checked every ten days.
+ */
+export function newcomerTick(ctx: SimContext): void {
+  const c = ctx.c, h = ctx.humans, k = ctx.camps, w = ctx.world;
+  if (ctx.pop[HUMAN] < 1) return;
+  for (let s = 0; s < MAX_CAMPS; s++) {
+    if (!k.id[s] || ctx.tick < k.joinAt[s]) continue;
+    let need = -1;
+    for (let i = 0; i < c.high && need < 0; i++) {
+      if (!c.alive[i] || c.species[i] !== HUMAN || campOf(ctx, i) !== s || partnerOf(ctx, i) >= 0) continue;
+      const y = c.age[i] / Y;
+      if (y < 17 || y > (c.sex[i] === 0 ? 38 : 50)) continue;
+      let someone = false;
+      for (let j = 0; j < c.high && !someone; j++) {
+        if (j === i || !c.alive[j] || c.species[j] !== HUMAN || c.sex[j] === c.sex[i] || partnerOf(ctx, j) >= 0) continue;
+        const jy = c.age[j] / Y;
+        if (jy >= 15 && jy <= (c.sex[j] === 0 ? 45 : 60) && Math.abs(jy - y) < 15 && !areKin(ctx, i, j)) someone = true;
+      }
+      if (!someone) need = i;
+    }
+    if (need < 0 || ctx.rng.next() > 0.12) continue;
+    let ex = -1, ey = -1, best = Infinity;
+    for (let tries = 0; tries < 120; tries++) {
+      const side = ctx.rng.int(4), t = ctx.rng.next(), inset = 3 + ctx.rng.next() * 10;
+      const x = side === 0 ? inset : side === 1 ? w.w - 1 - inset : t * (w.w - 1), y = side === 2 ? inset : side === 3 ? w.h - 1 - inset : t * (w.h - 1);
+      const cell = w.idx(Math.floor(x), Math.floor(y));
+      if (w.water[cell] > 0.5 || w.freshDist[cell] === 65535) continue;
+      const d = (x - k.x[s]) ** 2 + (y - k.y[s]) ** 2; // they come by the shortest way
+      if (d < best) { best = d; ex = x; ey = y; }
+    }
+    if (ex < 0) continue;
+    const sex = c.sex[need] === 0 ? 1 : 0, age = Math.max(16, Math.min(c.age[need] / Y + ctx.rng.range(-4, 4), 25 + (c.age[need] / Y > 30 ? 10 : 0)));
+    const i = spawnHuman(ctx, ex, ey, age * Y, sex, s);
+    if (i < 0) continue;
+    h.carry[i] = CARRY_MAX * 0.8;
+    h.joinUntil[i] = ctx.tick + 24 * (10 + ctx.rng.int(21)); // a guest for ten to thirty days first
+    k.joinAt[s] = ctx.tick + 120 * 24;
+    ctx.events.push(ctx.tick, EventKind.Newcomer, HUMAN, c.id[i], sex, ex, ey, 9);
   }
 }

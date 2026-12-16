@@ -11,7 +11,7 @@ export class SaveError extends Error { constructor(msg: string) { super(msg); th
 const MAGIC = 0x4752464c; // 'LFRG' little endian
 const CREATURE_FIELDS_V10 = ['anchorX', 'anchorY', 'anchorAt'] as const;
 const CREATURE_FIELDS_V11 = ['wary', 'coverLove', 'gen'] as const;
-const VERSION = 12; // 12 visiting lions; 11 learning; 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
+const VERSION = 13; // 13 newcomers; 12 visiting lions; 11 learning; 10 stuck detector; 3 people, camps, wild food; 4 stamina and pauses; 5 alarm calls; 6 bodies and grief; 7 homes and carers; 8 winter fat; 9 trees and shrubs
 const CREATURE_FIELDS_V8 = ['fat'] as const;
 const CREATURE_FIELDS_V7 = ['homeX', 'homeY'] as const;
 const CREATURE_FIELDS_V6 = ['bodySlot', 'bodyId'] as const;
@@ -92,9 +92,9 @@ export function deserialize(buf: ArrayBuffer): Sim {
   if (ver >= 3) {
     const fill = (name: string, dst: TA) => { const a = need(name); if (a.length !== dst.length) throw new SaveError('Data size does not match: ' + name); (dst as any).set(a); };
     for (const f of WORLD_FIELDS_V3) fill('w.' + f, world[f]);
-    for (const f of HUMAN_FIELDS) { if (ver < 6 && (f === 'griefSlot' || f === 'griefId' || f === 'griefUntil')) continue; if (ver < 7 && (f === 'carerSlot' || f === 'carerId')) continue; fill('h.' + f, ctx.humans[f]); }
+    for (const f of HUMAN_FIELDS) { if (ver < 6 && (f === 'griefSlot' || f === 'griefId' || f === 'griefUntil')) continue; if (ver < 7 && (f === 'carerSlot' || f === 'carerId')) continue; if (ver < 13 && f === 'joinUntil') continue; fill('h.' + f, ctx.humans[f]); }
     if (ver >= 6) { for (const f of BODY_FIELDS) fill('b.' + f, ctx.bodies[f]); for (const f of CREATURE_FIELDS_V6) fill('c.' + f, c[f]); }
-    for (const f of CAMP_FIELDS) fill('k.' + f, ctx.camps[f]);
+    for (const f of CAMP_FIELDS) { if ((ver < 13 && f === 'joinAt') || (ver < 5 && (f === 'wx' || f === 'wy') && !get.has('k.' + f))) continue; fill('k.' + f, ctx.camps[f]); }
   } else initForage(world, h.seed);
   markSalt(world, seaLevelOf(world)); ctx.seed = h.seed;
   if (ver >= 9) {

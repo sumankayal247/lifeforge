@@ -3,10 +3,10 @@ import { EventKind as K, SimEvent } from '../sim/events';
 
 export const TABS = ['All', 'People', 'Deaths', 'Births', 'Major'];
 const KINDS: Record<string, K[]> = {
-  People: [K.HumanBirth, K.HumanDeath, K.Couple, K.CampFounded, K.CampMoved, K.Garden],
+  People: [K.HumanBirth, K.HumanDeath, K.Couple, K.CampFounded, K.CampMoved, K.Garden, K.Newcomer],
   Deaths: [K.Death, K.HumanDeath],
   Births: [K.Birth, K.HumanBirth],
-  Major: [K.Extinction, K.Famine, K.Drought, K.Outbreak, K.Migration, K.CampFounded, K.CampMoved, K.Garden],
+  Major: [K.Extinction, K.Famine, K.Drought, K.Outbreak, K.Migration, K.CampFounded, K.CampMoved, K.Garden, K.Newcomer],
 };
 export function inTab(tab: string, e: SimEvent): boolean {
   return !KINDS[tab] || KINDS[tab].includes(e.kind);

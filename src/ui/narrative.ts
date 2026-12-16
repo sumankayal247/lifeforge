@@ -27,6 +27,7 @@ export function describe(e: SimEvent, w: number, h: number): string {
     case EventKind.Couple: return `${nameOf(e.a, 0)} and ${nameOf(e.b, 1)} became a couple (${t})`;
     case EventKind.CampFounded: return `${e.b} people left to make a new camp in the ${where} (${t})`;
     case EventKind.CampMoved: return `The food ran thin: a camp of ${e.b} moved to the ${where} (${t})`;
+    case EventKind.Newcomer: return `${nameOf(e.a, e.b)} walked in from another band in the ${where}, looking for a partner (${t})`;
     case EventKind.Garden: return `A garden has grown from seeds dropped around a camp in the ${where} (${t})`;
     default: return `Event (${t})`;
   }
