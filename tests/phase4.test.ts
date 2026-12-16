@@ -6,6 +6,7 @@ import { Action } from '../src/sim/actions';
 import { RABBIT, DEER, LION, FOX } from '../src/sim/species';
 import { decide, stepCreature } from '../src/sim/ai';
 import { act, attackChance } from '../src/sim/behaviors';
+import { tryMate, metabolize } from '../src/sim/lifecycle';
 import { Sim } from '../src/sim/sim';
 import { serialize, deserialize } from '../src/persist/save';
 import { TICKS_PER_YEAR as Y } from '../src/sim/plants';
@@ -152,4 +153,69 @@ test('a well-fed rabbit does not spend midday trailing after the others', () => 
 test('a rabbit at midday still goes to drink', () => {
   const { ctx, r } = offDuty(12, 100.5); ctx.c.action[r] = Action.Drink; ctx.c.tx[r] = 130; ctx.c.ty[r] = 100; ctx.c.water[r] = 0.6; run(ctx, r, 1);
   expect(ctx.c.action[r]).not.toBe(Action.Underground);
+});
+// ---- foxes are territorial, and fall back on small food
+function couple(ctx: SimContext, x: number) {
+  ctx.tick = Math.floor(0.05 * Y) + Y; // late winter: fox breeding season
+  const f = put(ctx, FOX, x, 100), m = put(ctx, FOX, x + 1, 100);
+  ctx.c.sex[f] = 0; ctx.c.sex[m] = 1; ctx.c.energy[f] = ctx.c.energy[m] = 0.9; return { f, m };
+}
+const breeds = (ctx: SimContext, f: number, m: number) => { ctx.rng.next = () => 0.000001; tryMate(ctx, f, m); return ctx.c.gest[f] > 0; };
+test('a vixen with no other litter near has one', () => {
+  const ctx = arena(); const a = couple(ctx, 100);
+  expect(breeds(ctx, a.f, a.m)).toBe(true);
+});
+test('a second vixen inside an occupied territory does not breed', () => {
+  const ctx = arena(); const a = couple(ctx, 100), b = couple(ctx, 112);
+  expect(breeds(ctx, a.f, a.m)).toBe(true);
+  expect(breeds(ctx, b.f, b.m)).toBe(false);
+});
+test('a vixen a territory away does', () => {
+  const ctx = arena(); const a = couple(ctx, 100), b = couple(ctx, 160);
+  expect(breeds(ctx, a.f, a.m)).toBe(true);
+  expect(breeds(ctx, b.f, b.m)).toBe(true);
+});
+test('territories are a fox thing: rabbits breed side by side', () => {
+  const ctx = arena(); const out: boolean[] = [];
+  for (const x of [100, 102]) { const f = put(ctx, RABBIT, x, 100), m = put(ctx, RABBIT, x + 1, 100); ctx.c.sex[f] = 0; ctx.c.sex[m] = 1; ctx.c.energy[f] = ctx.c.energy[m] = 0.9; ctx.tick = Math.floor(0.4 * Y) + Y; out.push(breeds(ctx, f, m)); }
+  expect(out).toEqual([true, true]);
+});
+test('a hungry fox turns to mice, beetles and fruit and gets most of a living from them', () => {
+  const ctx = arena(); calm(ctx); const f = put(ctx, FOX, 100, 100); ctx.c.energy[f] = 0.25;
+  const before = ctx.c.energy[f]; metabolize(ctx, f);
+  expect(ctx.c.energy[f]).toBeGreaterThan(before - 0.001);
+});
+test('a fed fox does not get fat on them', () => {
+  const ctx = arena(); calm(ctx); const f = put(ctx, FOX, 100, 100); ctx.c.energy[f] = 0.8;
+  metabolize(ctx, f);
+  expect(ctx.c.energy[f]).toBeLessThan(0.8);
+});
+test('territory goes by the den, not by where the vixen happens to be standing', () => {
+  const ctx = arena(); const a = couple(ctx, 100), b = couple(ctx, 200);
+  ctx.c.homeX[b.f] = 110; ctx.c.homeY[b.f] = 100;
+  expect(breeds(ctx, a.f, a.m)).toBe(true);
+  expect(breeds(ctx, b.f, b.m)).toBe(false);
+});
+function huntRate(rabbits: number) {
+  let hunted = 0;
+  for (let n = 0; n < 40; n++) {
+    const ctx = arena(20); ctx.world.plant.fill(0.05); const f = put(ctx, FOX, 100, 100); ctx.c.id[f] = 3 * (n + 5) + 1; ctx.c.energy[f] = 0.55; ctx.c.homeX[f] = -1;
+    for (let k = 0; k < rabbits; k++) put(ctx, RABBIT, 102, 99 + 0.4 * k);
+    ctx.hash.rebuild(ctx.c);
+    const a = decide(f, ctx); if (a === Action.Hunt || a === Action.Stalk) hunted++;
+  }
+  return hunted / 40;
+}
+test('a fox hunts rabbits where there are plenty', () => {
+  expect(huntRate(6)).toBeGreaterThan(0.9);
+});
+test('where only the odd rabbit is left it mostly leaves them and hunts voles instead', () => {
+  expect(huntRate(1)).toBeLessThan(0.45);
+});
+test('in the mating season a dog fox finds a vixen two kilometres off', () => {
+  const ctx = arena(); ctx.tick = Math.floor(0.05 * Y) + Y + 20;
+  const m = put(ctx, FOX, 40, 100), f = put(ctx, FOX, 140, 100);
+  ctx.c.sex[f] = 0; ctx.c.sex[m] = 1; ctx.c.energy[f] = ctx.c.energy[m] = 0.95; ctx.c.homeX[m] = -1;
+  expect(decide(m, ctx)).toBe(Action.Mate);
+  expect(ctx.c.targetId[m]).toBe(ctx.c.id[f]);
 });

@@ -1,5 +1,5 @@
 import { SimContext, spawnCreature } from './context';
-import { SPECIES, HUMAN, GENE_COUNT, inBreedingWindow } from './species';
+import { SPECIES, HUMAN, FOX, GENE_COUNT, inBreedingWindow } from './species';
 import { EventKind } from './events';
 import { inheritFrom, kinship, trait, Gene, metabolicCost, lifespanMult, fertilityMult } from './genetics';
 import { FLAG_PREGNANT, FLAG_INFECTED, FLAG_IMMUNE, FLAG_HURT } from './creatures';
@@ -56,7 +56,8 @@ export function metabolize(ctx: SimContext, i: number): void {
     if (c.energy[i] < 0.25 && c.fat[i] > 0) { const use = Math.min(c.fat[i], burn); c.fat[i] -= use * 0.6; c.energy[i] += use; }
   }
   c.energy[i] -= burn;
-  if (sp.smallFood > 0) { const cover = Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.3); c.energy[i] = Math.min(1, c.energy[i] + sp.smallFood * (0.4 + 0.6 * cover)); } // omnivory: rodents, insects, fruit
+  if (sp.smallFood > 0) { const cover = Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.3); const effort = c.energy[i] < 0.35 ? 5.5 : 1; // with no rabbits a fox hunts voles, beetles and fruit all night: enough to scrape by, not to breed (Lloyd 1980)
+    c.energy[i] = Math.min(1, c.energy[i] + sp.smallFood * effort * (0.4 + 0.6 * cover)); } // omnivory: rodents, insects, fruit
   const temp = ctx.world.temperature[cellOf(ctx, i)] + 0.22 * ctx.warm - 0.11; // seasonal offset computed once per tick
   c.water[i] -= 0.0035 * (0.8 + 0.6 * moving) * (0.8 + 0.5 * Math.max(0, temp - 0.4));
   c.age[i] += 1;
@@ -90,6 +91,17 @@ export function juvenileFeed(ctx: SimContext, i: number): void {
   }
 }
 
+/** Red foxes hold territories of roughly 1-2 km2 and usually only one vixen in each raises a litter (Macdonald 1983). */
+const FOX_TERRITORY = 50; // cells of 20 m: dens about 1 km apart
+function territoryTaken(ctx: SimContext, f: number): boolean {
+  const c = ctx.c, den = (j: number): [number, number] => c.homeX[j] >= 0 ? [c.homeX[j], c.homeY[j]] : [c.x[j], c.y[j]], [fx, fy] = den(f);
+  for (let j = 0; j < c.high; j++) {
+    if (j === f || !c.alive[j] || c.species[j] !== FOX || c.sex[j] !== 0 || c.gest[j] === 0) continue; // pregnant, or still raising this year's kits
+    const [jx, jy] = den(j);
+    if ((jx - fx) ** 2 + (jy - fy) ** 2 < FOX_TERRITORY ** 2) return true;
+  }
+  return false;
+}
 /** Mating attempt between two creatures that have met. Returns true if a pregnancy began. */
 export function tryMate(ctx: SimContext, a: number, b: number): boolean {
   const c = ctx.c; if (!c.alive[a] || !c.alive[b] || c.species[a] !== c.species[b] || c.sex[a] === c.sex[b]) return false;
@@ -98,6 +110,7 @@ export function tryMate(ctx: SimContext, a: number, b: number): boolean {
   if (c.species[f] === 2 && c.leaveAt[f]) return false; // visiting lions raise their families elsewhere
   if (!inBreedingWindow(sp.breeding, seasonPhase(ctx.tick))) return false; // breeding seasons
   if (kinship(c, f, m, ctx.anc) >= 0.25) return false;
+  if (c.species[f] === FOX && territoryTaken(ctx, f)) return false;
   c.gest[m] = -96; c.energy[m] -= 0.03;
   if (ctx.rng.next() > 0.85 * fertilityMult(c, f)) return false;
   c.gest[f] = sp.gestation * (0.9 + 0.2 * ctx.rng.next());

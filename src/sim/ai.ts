@@ -197,7 +197,9 @@ export function decide(i: number, ctx: SimContext): Action {
           consider(how, 2.4, c.x[p], c.y[p], p); break;
         }
       }
-      const prey = kinds.length ? nearestOf(ctx, i, kinds, sense, true) : -1;
+      let prey = kinds.length ? nearestOf(ctx, i, kinds, sense, true) : -1;
+      // prey switching: once rabbits are rare a fox works voles and beetles and takes few of them, which is what lets the last ones recover (Murdoch 1969)
+      if (prey >= 0 && c.species[i] === 3 && hunger < 0.75 && (c.id[i] + Math.floor(ctx.tick / 24)) % 4 !== 0 && fewRabbits(ctx, i, sense)) prey = -1;
       if (prey >= 0) {
         const dist = Math.hypot(c.x[prey] - c.x[i], c.y[prey] - c.y[i]);
         const how = dist > RUSH[c.species[i]] ? Action.Stalk : Action.Hunt;
@@ -234,9 +236,11 @@ export function decide(i: number, ctx: SimContext): Action {
   // Mate
   const inSeason = inBreedingWindow(sp.breeding, seasonPhase(ctx.tick));
   if (inSeason && c.species[i] !== 2 && adult && c.health[i] > 0.7 && c.energy[i] > 0.45 && c.water[i] > 0.4 && c.gest[i] === 0 && c.age[i] < sp.maxAge * 0.85) {
-    const n = ctx.hash.query(c.x[i], c.y[i], sense * 3.5, ctx.scratch); let bj = -1, bd = Infinity; // mates are found by calls and scent over long range
+    // mates are found by calls and scent over long range; dog foxes travel several km in the rut and a vixen's scream carries over 1 km
+    const fox = c.species[i] === 3, reach = fox ? 150 : sense * 3.5;
+    const n = fox ? c.high : ctx.hash.query(c.x[i], c.y[i], reach, ctx.scratch); let bj = -1, bd = reach;
     for (let k = 0; k < n; k++) {
-      const j = ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.sex[j] === c.sex[i] || c.age[j] < sp.adultAge || c.gest[j] !== 0) continue;
+      const j = fox ? k : ctx.scratch[k]; if (j === i || !c.alive[j] || c.species[j] !== c.species[i] || c.sex[j] === c.sex[i] || c.age[j] < sp.adultAge || c.gest[j] !== 0) continue;
       const d = Math.hypot(c.x[j] - c.x[i], c.y[j] - c.y[i]); if (d < bd && kinship(c, i, j, ctx.anc) < 0.25) { bd = d; bj = j; }
     }
     if (bj >= 0) consider(Action.Mate, 1.15 * (0.35 + 0.65 * c.energy[i]) * (0.7 + 0.5 * trait(c, i, Gene.Fertility)), c.x[bj], c.y[bj], bj);
@@ -298,6 +302,11 @@ function toWarren(ctx: SimContext, i: number): boolean {
   if (d < 1.6) { c.action[i] = Action.Underground; c.targetSlot[i] = -1; c.targetId[i] = 0; c.pause[i] = 0; c.vx[i] = 0; c.vy[i] = 0; return true; }
   if (d < 30) { move(ctx, i, c.homeX[i], c.homeY[i], 0.6); return true; }
   return false;
+}
+function fewRabbits(ctx: SimContext, i: number, sense: number): boolean {
+  const c = ctx.c, n = ctx.hash.query(c.x[i], c.y[i], sense * 1.5, ctx.scratch2); let seen = 0;
+  for (let k = 0; k < n; k++) { const j = ctx.scratch2[k]; if (c.alive[j] && c.species[j] === 0 && c.action[j] !== Action.Underground && ++seen >= 3) return false; }
+  return true;
 }
 /** True if any predator occupies a coarse block within `range` of creature i (conservative; exact test follows). */
 function predatorBlockNear(ctx: SimContext, i: number, range: number): boolean {
