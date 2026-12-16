@@ -1,5 +1,5 @@
 import { SimContext, spawnCreature } from './context';
-import { SPECIES, GENE_COUNT, inBreedingWindow } from './species';
+import { SPECIES, HUMAN, GENE_COUNT, inBreedingWindow } from './species';
 import { EventKind } from './events';
 import { inheritFrom, kinship, trait, Gene, metabolicCost, lifespanMult, fertilityMult } from './genetics';
 import { FLAG_PREGNANT, FLAG_INFECTED, FLAG_IMMUNE, FLAG_HURT } from './creatures';
@@ -23,7 +23,8 @@ export function die(ctx: SimContext, i: number, cause: number): void {
   w.nutrients[cell] += mass;
   w.carcass[cell] += mass * (cause === CAUSE_PREDATION ? 0.6 : 1.2) * (cause === CAUSE_DISEASE ? 0.3 : 1);
   if (cause === CAUSE_PREDATION) w.danger[cell] = Math.min(2, w.danger[cell] + 0.9);
-  ctx.events.push(ctx.tick, EventKind.Death, sp, c.id[i], cause, c.x[i], c.y[i]);
+  if (sp === HUMAN) ctx.events.push(ctx.tick, EventKind.HumanDeath, sp, c.id[i], cause + 8 * c.sex[i] + 16 * Math.floor(c.age[i] / 2880), c.x[i], c.y[i], 8);
+  else ctx.events.push(ctx.tick, EventKind.Death, sp, c.id[i], cause, c.x[i], c.y[i]);
   if (cause === CAUSE_STARVE) {
     if (ctx.tick - ctx.starveWindow[sp] > 480) { ctx.starveWindow[sp] = ctx.tick; ctx.starveCount[sp] = 0; }
     if (++ctx.starveCount[sp] === 25) ctx.events.push(ctx.tick, EventKind.Famine, sp, 25, 0, c.x[i], c.y[i]);
@@ -52,7 +53,8 @@ export function metabolize(ctx: SimContext, i: number): void {
   if (c.water[i] <= 0) { c.water[i] = 0; c.health[i] -= 0.008; cause = CAUSE_THIRST; }
   if (c.age[i] > sp.maxAge * lifespanMult(c, i)) { c.health[i] -= 0.003; cause = CAUSE_OLD; }
   // virulence like myxomatosis/RHD: roughly half of infected animals die within days; resistant ones survive more often
-  if (c.getFlag(i, FLAG_INFECTED)) { c.health[i] -= 0.003 + 0.004 * (1 - trait(c, i, Gene.DiseaseResist));  if (cause < 0) cause = CAUSE_DISEASE; }
+  if (c.getFlag(i, FLAG_INFECTED)) { c.health[i] -= (0.003 + 0.004 * (1 - trait(c, i, Gene.DiseaseResist))) * (adult ? 1 : 1.6) * sp.diseaseLethality; if (cause < 0) cause = CAUSE_DISEASE; } // young immune systems are weaker
+  if (!adult && temp < 0.4 && c.species[i] !== HUMAN) c.health[i] -= 0.012 * (0.4 - temp); // small bodies lose heat fast; people have fire and each other
   if (adult && ctx.rng.next() < sp.adultHazard) { die(ctx, i, CAUSE_PREDATION); return; } // unmodelled predators take a share of adults too
   if (!adult && ctx.rng.next() < sp.juvenileHazard * (1 - 0.6 * Math.min(1, c.age[i] / sp.adultAge)) * (1 - 0.4 * Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.5))) { die(ctx, i, CAUSE_PREDATION); return; } // unmodelled predators and accidents; cover hides the young
   if (c.health[i] < 0.6) c.setFlag(i, FLAG_HURT, true); else c.setFlag(i, FLAG_HURT, false);

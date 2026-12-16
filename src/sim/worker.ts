@@ -31,7 +31,7 @@ function handle(m: FromMain) {
       case 'pause': paused = m.value; break;
       case 'step': if (sim) { sim.step(1); sendSnap(); } break;
       case 'recycle': pool.push(m.buffer); break;
-      case 'spawn': case 'cull': sim?.applyCommand(m); break;
+      case 'spawn': case 'cull': case 'band': sim?.applyCommand(m); break;
       case 'pick': if (sim) { const id = sim.pick(m.x, m.y, m.r); post({ type: 'picked', info: id > 0 ? sim.inspect(id) : null }); } break;
       case 'inspect': if (sim) post({ type: 'picked', info: sim.inspect(m.id) }); break;
       case 'save': if (sim) { const data = serialize(sim); post({ type: 'saved', data }, [data]); } break;

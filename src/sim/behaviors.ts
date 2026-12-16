@@ -12,7 +12,7 @@ function waterAt(ctx: SimContext, x: number, y: number): boolean {
   const w = ctx.world; if (x < 0 || y < 0 || x >= w.w || y >= w.h) return true;
   return w.water[w.idx(Math.floor(x), Math.floor(y))] > 0.5;
 }
-function waterNear(ctx: SimContext, x: number, y: number, r: number): boolean {
+export function waterNear(ctx: SimContext, x: number, y: number, r: number): boolean {
   return waterAt(ctx, x + r, y) || waterAt(ctx, x - r, y) || waterAt(ctx, x, y + r) || waterAt(ctx, x, y - r) || waterAt(ctx, x, y);
 }
 /** Step toward (or away from) a point. Creatures cannot enter water; they slide along shores. */

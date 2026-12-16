@@ -108,3 +108,25 @@ test('event aggregation continues identically after a save/restore', () => {
   a.push(110, EventKind.Birth, 0, 9, 0, 5, 5); b.push(110, EventKind.Birth, 0, 9, 0, 5, 5);
   expect(b.toArray()).toEqual(a.toArray()); expect(b.toArray().length).toBe(1);
 });
+
+import { FLAG_INFECTED as INF } from '../src/sim/creatures';
+import { DEER } from '../src/sim/species';
+function healthLost(species: number, age: number, opts: { infected?: boolean; temp?: number }) {
+  const ctx = arena(); ctx.warm = 0.5; ctx.rng.next = () => 0.999999; // no random hazard deaths in this measurement
+  const i = sp(ctx, species, 10, 10);
+  ctx.c.genes.fill(127, i * 24, i * 24 + 24);
+  ctx.c.age[i] = age; ctx.c.energy[i] = 0.4; ctx.c.water[i] = 1;
+  if (opts.temp !== undefined) ctx.world.temperature.fill(opts.temp);
+  if (opts.infected) ctx.c.setFlag(i, INF, true);
+  metabolize(ctx, i); return 1 - ctx.c.health[i];
+}
+test('cold kills young animals but not adults', () => {
+  expect(healthLost(DEER, 10, { temp: 0.1 })).toBeGreaterThan(0.0005);
+  expect(healthLost(DEER, 1e5 / 4, { temp: 0.1 })).toBeCloseTo(0, 4);
+});
+test('disease hits the young harder than adults', () => {
+  expect(healthLost(DEER, 10, { infected: true })).toBeGreaterThan(healthLost(DEER, 1e5 / 4, { infected: true }) * 1.4);
+});
+test('rabbit disease is more lethal than deer disease', () => {
+  expect(healthLost(RABBIT, 9000, { infected: true })).toBeGreaterThan(healthLost(DEER, 1e5 / 4, { infected: true }) * 1.4);
+});
