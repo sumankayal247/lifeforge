@@ -126,7 +126,7 @@ export class Renderer {
       if (treeSprites) { if (woods.length < 2500) woods.push(q); }
       else {
         const kind = fl[q + 2] & 3, sz = (kind === 0 ? 0.7 : 1.3) * (0.4 + fl[q + 3]) * cam.zoom, p = cam.worldToScreen(x, y);
-        g.fillStyle = fl[q + 2] > 3 ? '#6f6a5c' : kind === 0 ? '#4d7a2c' : kind === 1 ? '#1f4a2b' : '#335f22';
+        g.fillStyle = fl[q + 2] & 4 ? '#6f6a5c' : fl[q + 2] & 8 ? '#9a8a2e' : kind === 0 ? '#4d7a2c' : kind === 1 ? '#1f4a2b' : '#335f22';
         g.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
       }
     }
@@ -137,7 +137,7 @@ export class Renderer {
         const q = woods[wi], p = cam.worldToScreen(fl[q] + 0.5, fl[q + 1] + 0.7);
         if (p.y > screenY) break;
         const kind = fl[q + 2] & 3, grown = 0.22 + 0.78 * fl[q + 3], size = TREE_CELLS[kind] * grown * cam.zoom, k = size / TREE_BOX;
-        const img = this.trees.get(kind, fl[q + 2] > 3, snap.season, fl[q + 4] > 0.15, (fl[q] * 7 + fl[q + 1] * 13) % 3);
+        const img = this.trees.get(kind, (fl[q + 2] & 4) !== 0, snap.season, fl[q + 4] > 0.15, (fl[q] * 7 + fl[q + 1] * 13) % 3, (fl[q + 2] & 8) !== 0);
         const sway = Math.sin(t * 1.3 + fl[q] * 0.7 + fl[q + 1]) * 0.018;
         g.setTransform(1, 0, sway, 1, p.x, p.y);
         g.globalAlpha = canopyAlpha(kind, cam.zoom) * campClearing(snap.camps, fl[q] + 0.5, fl[q + 1] + 0.7);
