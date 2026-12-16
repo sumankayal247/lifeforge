@@ -39,10 +39,10 @@ export class Sim {
   get events() { return this.ctx.events; }
 
   /** Seed animals by habitat: herds on fertile grass, lions near herds. */
-  private populate(): void {
+  populate(): void {
     const ctx = this.ctx, w = ctx.world, rng = ctx.rng.fork(9);
     const land: number[] = [];
-    for (let i = 0; i < w.w * w.h; i++) if (!w.isWater(i) && w.fertility[i] > 0.15 && w.moisture[i] > 0.4) land.push(i);
+    for (let i = 0; i < w.w * w.h; i++) if (!w.isWater(i) && w.fertility[i] > 0.15 && w.moisture[i] > 0.4 && w.freshDist[i] < 65535) land.push(i);
     if (!land.length) return;
     const place = (sp: number, n: number, herd: number) => {
       let placed = 0;
@@ -50,7 +50,7 @@ export class Sim {
         const cell = land[rng.int(land.length)], cx = (cell % w.w) + 0.5, cy = Math.floor(cell / w.w) + 0.5;
         for (let k = 0; k < herd && placed < n; k++) {
           const x = cx + rng.gauss() * 2.5, y = cy + rng.gauss() * 2.5;
-          if (x < 0 || y < 0 || x >= w.w || y >= w.h || w.isWater(w.idx(Math.floor(x), Math.floor(y)))) continue;
+          if (x < 0 || y < 0 || x >= w.w || y >= w.h || w.isWater(w.idx(Math.floor(x), Math.floor(y))) || w.freshDist[w.idx(Math.floor(x), Math.floor(y))] === 65535) continue;
           if (spawnCreature(ctx, sp, x, y) >= 0) placed++; else return;
         }
       }

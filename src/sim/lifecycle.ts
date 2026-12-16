@@ -10,6 +10,8 @@ import { inheritLessons } from './learning';
 import { mournFor } from './humans';
 
 export const CAUSE_OLD = 0, CAUSE_STARVE = 1, CAUSE_THIRST = 2, CAUSE_PREDATION = 3, CAUSE_DISEASE = 4, CAUSE_OTHER = 5;
+/** dangers that are not simulated one by one: hawks, stoats, falls, floods. Nothing is seen to kill it and there is no body to scavenge. */
+export const CAUSE_WILD = 6;
 const G2 = GENE_COUNT * 2;
 
 export function deathNutrients(ctx: SimContext, i: number): number {
@@ -24,7 +26,7 @@ export function die(ctx: SimContext, i: number, cause: number): void {
   const sp = c.species[i], def = SPECIES[sp], cell = cellOf(ctx, i), w = ctx.world;
   const mass = deathNutrients(ctx, i);
   w.nutrients[cell] += mass;
-  if (cause !== CAUSE_OTHER) { const body = addBody(ctx, i); if (body >= 0 && sp === HUMAN) mournFor(ctx, i, body); }
+  if (cause !== CAUSE_OTHER && cause !== CAUSE_WILD) { const body = addBody(ctx, i); if (body >= 0 && sp === HUMAN) mournFor(ctx, i, body); }
   if (cause === CAUSE_PREDATION) w.danger[cell] = Math.min(2, w.danger[cell] + 0.9);
   if (sp === HUMAN) ctx.events.push(ctx.tick, EventKind.HumanDeath, sp, c.id[i], cause + 8 * c.sex[i] + 16 * Math.floor(c.age[i] / 2880), c.x[i], c.y[i], 8);
   else ctx.events.push(ctx.tick, EventKind.Death, sp, c.id[i], cause, c.x[i], c.y[i]);
@@ -65,8 +67,8 @@ export function metabolize(ctx: SimContext, i: number): void {
   // virulence like myxomatosis/RHD: roughly half of infected animals die within days; resistant ones survive more often
   if (c.getFlag(i, FLAG_INFECTED)) { c.health[i] -= (0.003 + 0.004 * (1 - trait(c, i, Gene.DiseaseResist))) * (adult ? 1 : 1.6) * sp.diseaseLethality; if (cause < 0) cause = CAUSE_DISEASE; } // young immune systems are weaker
   if (!adult && temp < 0.4 && c.species[i] !== HUMAN) c.health[i] -= 0.012 * (0.4 - temp); // small bodies lose heat fast; people have fire and each other
-  if (adult && ctx.rng.next() < sp.adultHazard) { die(ctx, i, CAUSE_PREDATION); return; } // unmodelled predators take a share of adults too
-  if (!adult && ctx.rng.next() < sp.juvenileHazard * (1 - 0.6 * Math.min(1, c.age[i] / sp.adultAge)) * (1 - 0.4 * Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.5))) { die(ctx, i, CAUSE_PREDATION); return; } // unmodelled predators and accidents; cover hides the young
+  if (adult && ctx.rng.next() < sp.adultHazard) { die(ctx, i, CAUSE_WILD); return; } // unmodelled predators take a share of adults too
+  if (!adult && ctx.rng.next() < sp.juvenileHazard * (1 - 0.6 * Math.min(1, c.age[i] / sp.adultAge)) * (1 - 0.4 * Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.5))) { die(ctx, i, CAUSE_WILD); return; } // unmodelled predators and accidents; cover hides the young
   if (c.health[i] < 0.6) c.setFlag(i, FLAG_HURT, true); else c.setFlag(i, FLAG_HURT, false);
   if (c.health[i] <= 0) die(ctx, i, cause < 0 ? CAUSE_OTHER : cause);
 }

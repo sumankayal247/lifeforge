@@ -2,10 +2,10 @@ import { SimEvent, EventKind } from '../sim/events';
 import { SPECIES } from '../sim/species';
 import { TICKS_PER_YEAR } from '../sim/plants';
 import { nameOf } from '../sim/names';
-const HOW = ['died of old age', 'starved', 'died of thirst', 'was lost to a predator or an accident', 'died of illness', 'died'];
+const HOW = ['died of old age', 'starved', 'died of thirst', 'was lost to a predator or an accident', 'died of illness', 'died', 'was lost to an accident or a wild animal nobody saw'];
 
-const CAUSE = ['died of old age', 'starved', 'died of thirst', 'was killed by a predator', 'died of disease', 'died'];
-const CAUSE_PL = ['died of old age', 'starved', 'died of thirst', 'were killed by predators', 'died of disease', 'died'];
+const CAUSE = ['died of old age', 'starved', 'died of thirst', 'was killed by a predator', 'died of disease', 'died', 'was lost to the wild'];
+const CAUSE_PL = ['died of old age', 'starved', 'died of thirst', 'were killed by predators', 'died of disease', 'died', 'were lost to the wild'];
 const SEASONS = ['winter', 'spring', 'summer', 'autumn'];
 export function when(tick: number): string { const y = Math.floor(tick / TICKS_PER_YEAR) + 1, p = (tick % TICKS_PER_YEAR) / TICKS_PER_YEAR; return `year ${y}, ${SEASONS[Math.floor(((p + 0.125) % 1) * 4)]}`; }
 export function region(x: number, y: number, w: number, h: number): string {

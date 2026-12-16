@@ -148,7 +148,7 @@ export function act(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Drink: {
-      if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.09); ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = 0; c.vy[i] = 0; }
+      if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.09); if (c.water[i] >= 1) c.nextDecide[i] = ctx.tick; ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = 0; c.vy[i] = 0; }
       else {
         move(ctx, i, c.tx[i], c.ty[i], 0.7);
         if (Math.abs(c.tx[i] - c.x[i]) + Math.abs(c.ty[i] - c.y[i]) < 1.5) { ctx.mem.forget(i, MEM_WATER, c.tx[i], c.ty[i]); c.nextDecide[i] = Math.min(c.nextDecide[i], ctx.tick + 1); } // got here and there is nothing to drink
@@ -170,7 +170,13 @@ export function act(ctx: SimContext, i: number): void {
     case Action.Watch: {
       c.vx[i] = 0; c.vy[i] = 0;
       if (slot >= 0) c.heading[i] = Math.atan2(c.y[slot] - c.y[i], c.x[slot] - c.x[i]);
-      if (slot < 0 || c.action[slot] === Action.Hunt) c.nextDecide[i] = ctx.tick;
+      if (slot < 0 || c.action[slot] === Action.Hunt) { c.nextDecide[i] = ctx.tick; break; }
+      if (++c.pause[i] > 6) { // long enough: slip away instead of staring all week
+        const away = Math.atan2(c.y[i] - c.y[slot], c.x[i] - c.x[slot]);
+        c.action[i] = Action.Wander; c.targetSlot[i] = -1; c.targetId[i] = 0; c.pause[i] = 0;
+        c.tx[i] = w.clampX(c.x[i] + Math.cos(away) * 14); c.ty[i] = w.clampY(c.y[i] + Math.sin(away) * 14);
+        c.nextDecide[i] = ctx.tick + 12;
+      }
       break;
     }
     case Action.Stalk: {
