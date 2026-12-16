@@ -1,17 +1,17 @@
 /** Simulation speeds offered in the UI, in ticks per second (1 tick = 1 simulated hour). */
+/** WorldBox pacing: at 1x a year takes about 50 real seconds. A year here is 2880 ticks. */
+const YEAR_AT_1X = 2880 / 50;
 export const SPEEDS = [
-  // 1x is a simulated day in five real minutes
-  { tps: 24 / 300, label: '1×', hint: 'a day every 5 min' },
-  { tps: 48 / 300, label: '2×', hint: 'a day every 2.5 min' },
-  { tps: 96 / 300, label: '4×', hint: 'a day every 75 s' },
-  { tps: 192 / 300, label: '8×', hint: 'a day every 38 s' },
-  { tps: 384 / 300, label: '16×', hint: 'a day every 19 s' },
-  { tps: 768 / 300, label: '32×', hint: 'a day every 9 s' },
-  { tps: 24, label: 'Day', hint: 'a day every second' },
-  { tps: 120, label: 'Week', hint: 'about a week every second' },
-  { tps: 720, label: 'Season', hint: 'about a month every second' },
-  { tps: 6144, label: 'Max', hint: 'as fast as your computer can' },
+  { tps: 24 / 300, label: 'Slow', hint: 'a day every 5 min' },
+  { tps: 2, label: 'Watch', hint: 'a day every 12 s' },
+  { tps: YEAR_AT_1X, label: '1×', hint: 'a year every 50 s' },
+  { tps: YEAR_AT_1X * 2, label: '2×', hint: 'a year every 25 s' },
+  { tps: YEAR_AT_1X * 3, label: '3×', hint: 'a year every 17 s' },
+  { tps: YEAR_AT_1X * 4, label: '4×', hint: 'a year every 12 s' },
+  { tps: YEAR_AT_1X * 5, label: '5×', hint: 'a year every 10 s' },
+  { tps: YEAR_AT_1X * 40, label: 'Sonic', hint: '40×, or as fast as your computer can' },
 ];
+export const DEFAULT_SPEED = 2;
 /** Measures the real time between simulation ticks so drawing can move smoothly from one tick to the next. */
 export class TickClock {
   private tick = -1; private at = 0; private gap = 0; private expected = 0;

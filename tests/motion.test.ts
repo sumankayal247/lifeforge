@@ -8,7 +8,7 @@ import { act, separate, move } from '../src/sim/behaviors';
 import { decide } from '../src/sim/ai';
 import { Sim } from '../src/sim/sim';
 import { serialize, deserialize } from '../src/persist/save';
-import { TickClock, SPEEDS } from '../src/render/clock';
+import { TickClock, SPEEDS, DEFAULT_SPEED } from '../src/render/clock';
 
 function arena(): SimContext {
   const w = new World(96, 96); w.fertility.fill(0.6); w.soil.fill(0.6); w.moisture.fill(0.6); w.temperature.fill(0.6);
@@ -76,9 +76,13 @@ test('stamina and pauses survive save and load exactly', () => {
   a.step(300); b.step(300); expect(b.stateHash()).toBe(a.stateHash());
 }, 60000);
 
-test('the default speed is one day every five real minutes', () => {
+test('default pacing matches WorldBox: a year in about 50 seconds, with 2x to 5x and a 40x sonic speed', () => {
+  const base = SPEEDS[DEFAULT_SPEED].tps;
+  expect(2880 / base).toBeCloseTo(50, 5);
+  expect(SPEEDS.slice(DEFAULT_SPEED).map(v => Math.round(v.tps / base))).toEqual([1, 2, 3, 4, 5, 40]);
+});
+test('a slow speed is still there for watching one person: a day in five minutes', () => {
   expect(24 / SPEEDS[0].tps).toBeCloseTo(300, 5);
-  expect(SPEEDS.slice(0, 6).map(v => Math.round(v.tps / SPEEDS[0].tps))).toEqual([1, 2, 4, 8, 16, 32]);
 });
 test('at five minutes a day, movement is spread over the whole 12.5 s between ticks', () => {
   const c = new TickClock(); c.setRate(SPEEDS[0].tps);
