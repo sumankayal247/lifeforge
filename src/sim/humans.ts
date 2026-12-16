@@ -11,7 +11,7 @@ import { fbm } from './noise';
 import { Rng } from './rng';
 import { TICKS_PER_YEAR as Y, growthSeason } from './plants';
 import { inheritFrom, fertilityMult, senseMult } from './genetics';
-import { move, waterNear, separate, updateStamina } from './behaviors';
+import { move, travel, waterNear, separate, updateStamina } from './behaviors';
 import { die, metabolize, diseaseStep, cellOf, CAUSE_DISEASE, CAUSE_PREDATION } from './lifecycle';
 import { findWater, moistureScent } from './ai';
 import { FLAG_PREGNANT, FLAG_INFECTED } from './creatures';
@@ -499,7 +499,7 @@ export function actHuman(ctx: SimContext, i: number): void {
     }
     case Action.Drink:
       if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.12); if (c.water[i] >= 1) c.nextDecide[i] = ctx.tick; ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = c.vy[i] = 0; }
-      else move(ctx, i, c.tx[i], c.ty[i], 0.9);
+      else travel(ctx, i, c.tx[i], c.ty[i], 0.9);
       break;
     case Action.Graze: {
       c.vx[i] = c.vy[i] = 0;
@@ -515,7 +515,7 @@ export function actHuman(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Gather: {
-      if (d > 0.9) { move(ctx, i, c.tx[i], c.ty[i], 0.7); break; }
+      if (d > 0.9) { travel(ctx, i, c.tx[i], c.ty[i], 0.7); break; }
       c.vx[i] = c.vy[i] = 0;
       const cell = cellOf(ctx, i);
       const berries = pick(ctx, cell, Math.min(0.06 * ability(ctx, i), CARRY_MAX - h.carry[i]));
@@ -541,7 +541,7 @@ export function actHuman(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Haul: {
-      if (d > 2) { move(ctx, i, c.tx[i], c.ty[i], 0.9); break; }
+      if (d > 2) { travel(ctx, i, c.tx[i], c.ty[i], 0.9); break; }
       c.vx[i] = c.vy[i] = 0;
       if (camp >= 0 && h.carry[i] > 0) {
         const keep = c.energy[i] < 0.5 ? Math.min(h.carry[i], 0.5 - c.energy[i]) : 0;
@@ -585,7 +585,7 @@ export function actHuman(ctx: SimContext, i: number): void {
       if (c.energy[i] > 0.3) c.health[i] = Math.min(1, c.health[i] + 0.0004);
       break;
     default: // Wander
-      if (d > 0.8) move(ctx, i, c.tx[i], c.ty[i], h.reason[i] === Reason.Mother ? 1 : 0.5);
+      if (d > 0.8) travel(ctx, i, c.tx[i], c.ty[i], h.reason[i] === Reason.Mother ? 1 : 0.5);
       else { c.vx[i] = c.vy[i] = 0; c.nextDecide[i] = Math.min(c.nextDecide[i], ctx.tick + 2); }
   }
 }

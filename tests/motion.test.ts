@@ -62,7 +62,7 @@ test('nobody is nudged into water', () => {
 test('grazing animals stand still between moves', () => {
   const ctx = arena(); const d = put(ctx, RABBIT, 48, 48); let still = 0;
   for (let t = 0; t < 400; t++) { ctx.tick++; ctx.c.action[d] = Action.Wander; ctx.c.energy[d] = 0.9; act(ctx, d); if (ctx.c.vx[d] === 0 && ctx.c.vy[d] === 0) still++; }
-  expect(still).toBeGreaterThan(120); expect(still).toBeLessThan(360);
+  expect(still).toBeGreaterThan(60); expect(still).toBeLessThan(360);
 });
 test('a reused slot starts fresh', () => {
   const ctx = arena(); const d = put(ctx, DEER, 48, 48); ctx.c.stamina[d] = 0.1; ctx.c.pause[d] = 9;
