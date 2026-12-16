@@ -1,7 +1,7 @@
 import { SimContext } from './context';
 import { SPECIES, HUMAN, inBreedingWindow } from './species';
 import { groupDefended } from './humans';
-import { raiseAlarm, takeAlarm, herdPull, FLIGHT_DISTANCE } from './social';
+import { raiseAlarm, takeAlarm, herdPull, isHidden, FLIGHT_DISTANCE } from './social';
 import { nearestBody } from './bodies';
 
 /** How close (in cells) a hunter must creep before it rushes: lions charge from a few tens of metres (Schaller 1972), foxes pounce from closer. */
@@ -31,7 +31,7 @@ function nearestOf(ctx: SimContext, i: number, kinds: number[], range: number, p
   for (let k = 0; k < n; k++) {
     const j = ctx.scratch[k]; if (j === i || !c.alive[j] || kinds.indexOf(c.species[j]) < 0) continue;
     const dx = c.x[j] - c.x[i], dy = c.y[j] - c.y[i]; const d = Math.hypot(dx, dy);
-    if (pred && d > detectionRange(ctx, i, j)) continue;
+    if (pred && (c.action[j] === Action.Carried || d > detectionRange(ctx, i, j) * (isHidden(ctx, j) ? 0.2 : 1))) continue;
     if (pred && c.species[j] === HUMAN && groupDefended(ctx, j)) continue; // lions avoid groups of people
     // juveniles and hurt prey are easier targets
     const eff = d * (c.getFlag(j, 2) ? 0.8 : 1) * (c.age[j] < SPECIES[c.species[j]].adultAge ? 0.65 : 1) * (c.species[j] === HUMAN ? 1.6 : 1); // people are not a lion's first choice // predators prefer the young and the weak
@@ -100,11 +100,20 @@ export function decide(i: number, ctx: SimContext): Action {
       // a predator that is only walking about is watched; one that is rushing, or too close, is fled from
       // a creeping stalker is much harder to notice
       const creeping = c.action[t] === Action.Stalk ? 0.6 : 1;
+
       if (c.action[t] === Action.Hunt || d < FLIGHT_DISTANCE[c.species[i]] * creeping * (1.25 - 0.5 * bold)) {
         consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold) * (0.55 + 0.45 * naive), c.x[t], c.y[t], t);
         if (ctx.tick >= c.alarmCool[i]) raiseAlarm(ctx, i, c.x[t], c.y[t], 2);
       } else if (creeping === 1) consider(Action.Watch, 0.55 + 0.5 * fear, c.x[t], c.y[t], t);
       ctx.mem.remember(i, MEM_DANGER, c.x[t], c.y[t], 0.8);
+    }
+  }
+  // a doe with young nearby stands up to something as small as a fox
+  if (c.species[i] === 1 && adult && c.sex[i] === 0) {
+    const fox = nearestOf(ctx, i, [3], 8);
+    if (fox >= 0) {
+      const ny = ctx.hash.query(c.x[i], c.y[i], 10, ctx.scratch2);
+      for (let k = 0; k < ny; k++) { const j = ctx.scratch2[k]; if (c.alive[j] && c.parentIdA[j] === c.id[i] && c.age[j] < sp.adultAge) { consider(Action.Defend, 4, c.x[fox], c.y[fox], fox); break; } }
     }
   }
   // Drink
@@ -132,6 +141,12 @@ export function decide(i: number, ctx: SimContext): Action {
     let armed = 0, ax = 0, ay = 0;
     for (let k = 0; k < na; k++) { const j = ctx.scratch2[k]; if (c.alive[j] && c.species[j] === HUMAN && c.action[j] === Action.Defend) { armed++; ax += c.x[j]; ay += c.y[j]; } }
     if (armed >= (c.species[i] === 2 ? 3 : 1)) consider(Action.Flee, 3, ax / armed, ay / armed);
+    if (c.species[i] === 3) for (let k = 0; k < na; k++) { const j = ctx.scratch2[k]; if (c.alive[j] && c.species[j] === 1 && c.action[j] === Action.Defend) { consider(Action.Flee, 3, c.x[j], c.y[j]); break; } }
+    // cubs and kits out of the den keep to their mother
+    if (!adult && c.parentIdA[i]) {
+      const nm = ctx.hash.query(c.x[i], c.y[i], sense * 1.5, ctx.scratch2);
+      for (let k = 0; k < nm; k++) { const m = ctx.scratch2[k]; if (c.alive[m] && c.id[m] === c.parentIdA[i]) { consider(Action.Wander, 0.5, c.x[m], c.y[m]); break; } }
+    }
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
     const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5);
     if (((eff > 0 && c.energy[i] < 0.8) || c.energy[i] < 0.92) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
@@ -155,6 +170,11 @@ export function decide(i: number, ctx: SimContext): Action {
         const m = ctx.mem.recall(i, MEM_FOOD); if (m) consider(Action.Hunt, eff * 1.2, m.x, m.y); else consider(Action.Wander, 0.3 + eff, tx, ty);
       }
     }
+  }
+  // home: warren and earth are slept at and returned to, a lion's range pulls more loosely; deer have no den
+  if ((best === Action.Wander || best === Action.Rest) && c.species[i] !== 1 && c.homeX[i] >= 0 && ctx.tick >= c.dispUntil[i]) {
+    const far = Math.hypot(c.homeX[i] - c.x[i], c.homeY[i] - c.y[i]), leash = c.species[i] === 2 ? 45 : c.species[i] === 3 ? 25 : 12;
+    if (far > leash) consider(Action.Wander, bestU + 0.06, c.homeX[i], c.homeY[i]);
   }
   // the pull of the group: drift back to the others when there is nothing more pressing
   if (best === Action.Wander || best === Action.Rest) {
@@ -184,7 +204,7 @@ export function decide(i: number, ctx: SimContext): Action {
         const sc = w.fertility[w.idx(Math.floor(x), Math.floor(y))] - 0.08 * crowd;
         if (sc > bs) { bs = sc; bx = x; by = y; }
       }
-      c.tx[i] = bx; c.ty[i] = by; c.dispUntil[i] = ctx.tick + 400;
+      c.tx[i] = bx; c.ty[i] = by; c.dispUntil[i] = ctx.tick + 400; c.homeX[i] = bx; c.homeY[i] = by; // a new life needs a new home
     }
   }
   if (ctx.tick < c.dispUntil[i] && c.energy[i] > 0.3 && c.water[i] > 0.3 && Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 1.5) consider(Action.Wander, 0.95, c.tx[i], c.ty[i]);
@@ -216,6 +236,13 @@ export function stepCreature(ctx: SimContext, i: number): void {
     const sp = SPECIES[c.species[i]];
     const rg = sp.baseSense * senseMult(c, i) * 0.8 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)) * (0.6 + 0.4 * (0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge)));
     if (predatorBlockNear(ctx, i, rg) && nearestOf(ctx, i, sp.flees, rg) >= 0) need = true;
+  }
+  if (isHidden(ctx, i)) { // newborns lie still; freezing is their whole defence
+    c.action[i] = Action.Rest; c.vx[i] = 0; c.vy[i] = 0; c.alarmDue[i] = 0;
+    c.water[i] = Math.max(c.water[i], 0.6); // milk
+    metabolize(ctx, i);
+    if (c.alive[i]) juvenileFeed(ctx, i);
+    return;
   }
   if (takeAlarm(ctx, i) && c.action[i] !== Action.Flee) {
     c.action[i] = Action.Flee; c.targetSlot[i] = -1; c.targetId[i] = 0;

@@ -47,6 +47,7 @@ test('a small child stays with its mother instead of foraging', () => {
   const ctx = arena(); const k = foundCamp(ctx, 30, 30);
   const mum = person(ctx, k, 28, 0, 50, 50), kid = person(ctx, k, 4, 1, 42, 42);
   ctx.humans.kin[kid * 6] = ctx.c.id[mum];
+  ctx.humans.carerSlot[kid] = mum; ctx.humans.carerId[kid] = ctx.c.id[mum];
   expect(decideHuman(ctx, kid)).toBe(Action.Wander);
   expect(ctx.c.tx[kid]).toBeCloseTo(50, 0);
 });

@@ -79,7 +79,7 @@ export function separate(ctx: SimContext, i: number): void {
   let px = 0, py = 0, seen = 0;
   for (let k = 0; k < n && seen < 6; k++) {
     const j = ctx.scratch2[k];
-    if (j === i || !c.alive[j] || (c.targetSlot[i] === j && c.targetId[i] === c.id[j])) continue;
+    if (j === i || !c.alive[j] || c.action[j] === Action.Carried || (c.targetSlot[i] === j && c.targetId[i] === c.id[j])) continue;
     let dx = c.x[i] - c.x[j], dy = c.y[i] - c.y[j], d = Math.hypot(dx, dy);
     if (d >= gap) continue;
     if (d < 1e-3) { const a = (c.id[i] % 16) * 0.3927; dx = Math.cos(a); dy = Math.sin(a); d = 1e-3; } else { dx /= d; dy /= d; }
@@ -134,6 +134,12 @@ export function act(ctx: SimContext, i: number): void {
       // (tx,ty) or the live slot is where the danger is; the animal picks its own way out
       const e = escapePoint(ctx, i, slot >= 0 ? c.x[slot] : c.tx[i], slot >= 0 ? c.y[slot] : c.ty[i]);
       move(ctx, i, e.x, e.y, 1.0);
+      break;
+    }
+    case Action.Defend: {
+      if (slot < 0) { c.nextDecide[i] = ctx.tick; c.vx[i] = 0; c.vy[i] = 0; break; }
+      if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) > 1.8) move(ctx, i, c.x[slot], c.y[slot], 0.85);
+      else { c.vx[i] = 0; c.vy[i] = 0; c.nextDecide[slot] = Math.min(c.nextDecide[slot], ctx.tick + 1); }
       break;
     }
     case Action.Watch: {
