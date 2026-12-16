@@ -131,6 +131,7 @@ export class Sim {
     if (cmd.type === 'band') { ctx.hash.rebuild(ctx.c); foundBand(ctx, ctx.rng.fork(ctx.tick)); return; }
     if ((cmd.type === 'spawn' || cmd.type === 'cull') && !(Number.isInteger(cmd.species) && cmd.species >= 0 && cmd.species < SPECIES.length)) return; // ignore bad species ids
     if (cmd.type === 'spawn') cmd = { ...cmd, n: Math.max(0, Math.min(2000, Math.floor(Number.isFinite(cmd.n) ? cmd.n : 0))) };
+    if (cmd.type === 'spawn' && cmd.species === HUMAN) return; // people arrive as a band, with their families and camp
     if (cmd.type === 'spawn') for (let k = 0; k < cmd.n; k++) spawnCreature(ctx, cmd.species, cmd.x + ctx.rng.gauss() * 1.5, cmd.y + ctx.rng.gauss() * 1.5);
     else if (cmd.type === 'cull') { const c = ctx.c; for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === cmd.species) die(ctx, i, CAUSE_OTHER); }
   }

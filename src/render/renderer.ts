@@ -8,12 +8,14 @@ import { Action } from '../sim/actions';
 /** Draw layer, kept behind one small interface so a WebGL2 instanced renderer can replace it later. */
 /** width of the sprite box in world cells, per species (rabbit, deer, lion, fox) */
 const SPRITE_CELLS = [2.1, 4.7, 5.1, 3.4, 4.0];
+/** below this many pixels of sprite box an animal is drawn as a dot: the detail would not be visible anyway */
+const MIN_SPRITE_PX = 30;
 
 export class Renderer {
   private g: CanvasRenderingContext2D; private terrain: TerrainCache | null = null; private atlas: SpriteAtlas;
   private worldW = 256; private worldH = 256; private prev = new Map<number, number>(); private prevData: Float32Array = new Float32Array(0); private prevCount = 0;
   private lastSeasonBin = -1; plant?: Float32Array; fert?: Float32Array; selected = 0; maxSprites = 3000; frameMs = 0;
-  constructor(private canvas: HTMLCanvasElement) { this.g = canvas.getContext('2d')!; this.atlas = new SpriteAtlas(); }
+  constructor(private canvas: HTMLCanvasElement) { this.g = canvas.getContext('2d')!; this.atlas = new SpriteAtlas(); this.atlas.prewarm(); }
   setWorld(w: number, h: number, elevation: Float32Array, water: Float32Array): void {
     this.worldW = w; this.worldH = h; this.terrain = new TerrainCache(w, h, elevation, water); this.lastSeasonBin = -1; this.terrain.bake(0.5);
   }
@@ -37,11 +39,16 @@ export class Renderer {
     if (cv.width === 0 || cv.height === 0) return;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0b1410'; g.fillRect(0, 0, cv.width, cv.height);
     if (this.terrain) {
-      const a = cam.worldToScreen(0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-      g.drawImage(this.terrain.canvas as CanvasImageSource, a.x, a.y, this.worldW * cam.zoom, this.worldH * cam.zoom);
+      // only the visible part of the terrain is scaled; drawing the whole map at high zoom is very slow
+      const v = cam.visible(this.worldW, this.worldH), x0 = Math.max(0, v.x0 - 1), y0 = Math.max(0, v.y0 - 1), x1 = Math.min(this.worldW, v.x1 + 1), y1 = Math.min(this.worldH, v.y1 + 1);
+      if (x1 > x0 && y1 > y0) {
+        const a = cam.worldToScreen(x0, y0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low';
+        g.drawImage(this.terrain.canvas as CanvasImageSource, x0, y0, x1 - x0, y1 - y0, a.x, a.y, (x1 - x0) * cam.zoom, (y1 - y0) * cam.zoom);
+      }
     }
     const data = this.cur ?? snap.data, n = this.cur ? this.curCount : snap.count; const vis = cam.visible(this.worldW, this.worldH);
-    const sprites = cam.zoom >= 6, margin = sprites ? 4 : 2, t = performance.now() / 1000;
+    const margin = cam.zoom >= 6 ? 4 : 2, t = performance.now() / 1000;
+    this.atlas.newFrame();
     const near: { o: number; x: number; y: number; moving: boolean }[] = [];
     let ring: { x: number; y: number; r: number } | null = null;
     for (let k = 0; k < n; k++) {
@@ -56,7 +63,7 @@ export class Renderer {
       const sp = data[o + 4], def = SPECIES[sp];
       const juvenile = data[o + 7] < def.adultAge / def.maxAge;
       const s = cam.worldToScreen(x, y);
-      if (sprites && (sp === HUMAN || near.length < this.maxSprites)) near.push({ o, x: s.x, y: s.y, moving });
+      if (SPRITE_CELLS[sp] * cam.zoom >= MIN_SPRITE_PX && (sp === HUMAN || near.length < this.maxSprites)) near.push({ o, x: s.x, y: s.y, moving });
       else if (sp === HUMAN) { // people stay easy to find from far away
         const r = Math.max(2.6, cam.zoom * 0.55); g.fillStyle = def.color; g.strokeStyle = '#fff'; g.lineWidth = 1;
         g.beginPath(); g.arc(s.x, s.y, r, 0, 7); g.fill(); g.stroke();
@@ -77,10 +84,13 @@ export class Renderer {
       const tool = sp !== HUMAN ? 0 : act === Action.Hunt ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
       const frames = FRAMES[anim], frame = Math.floor((t * RATE[anim] + id * 0.618) * frames) % frames;
       const size = SPRITE_CELLS[sp] * cam.zoom * (young ? 0.5 + 0.35 * ageShare : 1), k = size / BOX;
-      g.save(); g.translate(e.x, e.y);
-      if (Math.cos(data[o + 3]) < 0) g.scale(-1, 1);
-      g.drawImage(this.atlas.get(sp, (raw & 64) !== 0, young, anim, frame, tool, id), -MID * k, -GROUND * k, size, size);
-      g.restore();
+      const img = this.atlas.get(sp, (raw & 64) !== 0, young, anim, frame, tool, id);
+      if (!img) { g.fillStyle = def.color; g.beginPath(); g.arc(e.x, e.y, Math.max(2, size * 0.08), 0, 7); g.fill(); continue; }
+      if (Math.cos(data[o + 3]) < 0) {
+        g.setTransform(-1, 0, 0, 1, e.x, e.y);
+        g.drawImage(img, -MID * k, -GROUND * k, size, size);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+      } else g.drawImage(img, e.x - MID * k, e.y - GROUND * k, size, size);
       if (raw & 8) { g.strokeStyle = 'rgba(155,227,106,.85)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(e.x, e.y, size * 0.28, size * 0.08, 0, 0, 7); g.stroke(); }
       if (raw & 2) { g.fillStyle = '#e04646'; g.beginPath(); g.arc(e.x, e.y - size * 0.7, Math.max(1.5, size * 0.022), 0, 7); g.fill(); }
     }

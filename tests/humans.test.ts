@@ -146,3 +146,36 @@ test('a camp split that would move nobody founds nothing and records nothing', (
   expect(founded.every(e => e.b > 0)).toBe(true);
   expect(founded.length).toBeLessThanOrEqual(1);
 });
+
+test('checking whether a group is defended does not overwrite the caller\'s neighbour list', () => {
+  const ctx = arena(); const k = foundCamp(ctx, 30, 30);
+  const a = person(ctx, k, 30, 1, 60, 60); person(ctx, k, 28, 0, 61, 60); person(ctx, k, 35, 1, 60, 61);
+  ctx.scratch.fill(-7);
+  groupDefended(ctx, a);
+  expect(Array.from(ctx.scratch.subarray(0, 8))).toEqual(new Array(8).fill(-7));
+});
+test('when a camp splits, partners and their young children stay together', () => {
+  const ctx = arena(256); const k = foundCamp(ctx, 15, 30);
+  const families: number[][] = [];
+  for (let n = 0; n < 16; n++) {
+    const f = person(ctx, k, 28, 0, 15, 30), m = person(ctx, k, 30, 1, 15, 30), kid = person(ctx, k, 2, n & 1, 15, 30);
+    ctx.humans.kin[f * 6] = 90000 + n; // she has a (dead) mother of her own
+    ctx.humans.partnerSlot[f] = m; ctx.humans.partnerId[f] = ctx.c.id[m]; ctx.humans.partnerSlot[m] = f; ctx.humans.partnerId[m] = ctx.c.id[f];
+    ctx.humans.kin[kid * 6] = ctx.c.id[f]; ctx.humans.kin[kid * 6 + 1] = ctx.c.id[m];
+    families.push([f, m, kid]);
+  }
+  ctx.camps.store[k] = 500; ctx.tick += 800; campTick(ctx);
+  expect(ctx.events.toArray().some(e => e.kind === EventKind.CampFounded)).toBe(true);
+  for (const fam of families) expect(new Set(fam.map(i => ctx.humans.campId[i])).size).toBe(1);
+});
+test('a moving camp leaves no ruin when camp slots are nearly used up', () => {
+  const ctx = arena(256); ctx.world.forage.fill(0.01);
+  for (let y = 151; y < 256; y++) for (let x = 3; x < 30; x++) ctx.world.forage[y * 256 + x] = 1;
+  const k = foundCamp(ctx, 15, 30); ctx.camps.hut[k] = 2;
+  for (let n = 0; n < 8; n++) person(ctx, k, 30, n & 1, 15, 30);
+  for (let s = 1; s < 150; s++) { ctx.camps.id[s] = 1000 + s; ctx.camps.hut[s] = 3; }
+  const used = () => ctx.camps.id.filter(v => v !== 0).length, before = used();
+  for (let n = 0; n < 40 && ctx.camps.y[k] < 100; n++) { ctx.tick += 800; campTick(ctx); ctx.camps.hut.fill(3, 1, 150); }
+  expect(ctx.camps.y[k]).toBeGreaterThan(100);
+  expect(used()).toBeLessThanOrEqual(before);
+});

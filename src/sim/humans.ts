@@ -239,10 +239,10 @@ export function stepHumanGestation(ctx: SimContext, i: number): void {
 
 /** Three or more adults close together: lions back off. */
 export function groupDefended(ctx: SimContext, i: number): boolean {
-  const c = ctx.c, n = ctx.hash.query(c.x[i], c.y[i], 4, ctx.scratch);
+  const c = ctx.c, n = ctx.hash.query(c.x[i], c.y[i], 4, ctx.scratch2);
   let adults = 0;
   for (let k = 0; k < n; k++) {
-    const j = ctx.scratch[k];
+    const j = ctx.scratch2[k];
     if (c.alive[j] && c.species[j] === HUMAN && c.age[j] >= 15 * Y && ++adults >= 3) return true;
   }
   return false;
@@ -473,6 +473,17 @@ function siteValue(ctx: SimContext, x: number, y: number): number {
   return water ? food : food * 0.15;
 }
 
+/** Couples share a key, and children under 15 take their living mother's, so a split never divides a household. */
+function householdKey(ctx: SimContext, i: number): number {
+  const c = ctx.c, h = ctx.humans;
+  let who = i;
+  if (c.age[i] < 15 * Y && h.kin[i * 6]) {
+    for (let j = 0; j < c.high; j++) if (c.alive[j] && c.id[j] === h.kin[i * 6]) { who = j; break; }
+  }
+  const p = partnerOf(ctx, who);
+  return p >= 0 ? Math.min(c.id[who], c.id[p]) : c.id[who];
+}
+
 /** Every few days: count who lives where, let exhausted camps move, let big camps split, let empty ones fall down. */
 export function campTick(ctx: SimContext): void {
   const c = ctx.c, h = ctx.humans, k = ctx.camps, w = ctx.world;
@@ -516,7 +527,7 @@ export function campTick(ctx: SimContext): void {
       // families stay together: people follow their mother, partners follow each other
       const leaving: number[] = [];
       for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN && campOf(ctx, i) === s) {
-        const p = partnerOf(ctx, i), key = h.kin[i * 6] || (p >= 0 ? Math.min(c.id[i], c.id[p]) : c.id[i]);
+        const key = householdKey(ctx, i);
         if (Math.imul(key, 2654435761) >>> 31) leaving.push(i);
       }
       if (leaving.length < 5 || leaving.length > n - 5) continue;
@@ -530,7 +541,8 @@ export function campTick(ctx: SimContext): void {
       // leave the old shelters standing as a ruin, and move
       const ox = k.x[s], oy = k.y[s], oh = k.hut[s];
       k.x[s] = bx; k.y[s] = by; k.hut[s] = 0; k.garden[s] = 0; k.settledAt[s] = ctx.tick; findWaterhole(ctx, s);
-      if (oh > 0.3) { const ruin = foundCamp(ctx, ox, oy); if (ruin >= 0) k.hut[ruin] = oh; }
+      let free = 0; for (let q = 0; q < MAX_CAMPS; q++) if (!k.id[q]) free++;
+      if (oh > 0.3 && free > 20) { const ruin = foundCamp(ctx, ox, oy); if (ruin >= 0) k.hut[ruin] = oh; }
       for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN && campOf(ctx, i) === s) c.nextDecide[i] = ctx.tick;
       ctx.events.push(ctx.tick, EventKind.CampMoved, HUMAN, k.id[s], n, bx, by, 8);
     }

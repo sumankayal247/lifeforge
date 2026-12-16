@@ -144,7 +144,7 @@ export function outbreakCheck(ctx: SimContext): void {
 /** A species that vanished may, after a delay, be re-seeded by a logged immigrant group from off the map. */
 export function immigrationCheck(ctx: SimContext): void {
   for (let sp = 0; sp < SPECIES.length; sp++) {
-    if (!ctx.params.autoImmigration || ctx.pop[sp] > 0 || ctx.extinctAt[sp] < 0 || ctx.tick - ctx.extinctAt[sp] < ctx.params.immigrationDelay) continue;
+    if (sp === HUMAN || !ctx.params.autoImmigration || ctx.pop[sp] > 0 || ctx.extinctAt[sp] < 0 || ctx.tick - ctx.extinctAt[sp] < ctx.params.immigrationDelay) continue;
     if (ctx.rng.next() > 0.05) continue;
     const w = ctx.world; let placed = 0;
     for (let tries = 0; tries < 200 && placed < 3; tries++) {

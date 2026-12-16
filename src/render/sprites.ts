@@ -37,13 +37,37 @@ function build(sp: number, young: boolean): Build {
 
 export class SpriteAtlas {
   private cache = new Map<string, HTMLCanvasElement>();
-  get(species: number, male: boolean, young: boolean, anim: Anim, frame: number, tool = 0, look = 0): HTMLCanvasElement {
+  /** any finished frame of the same animal, shown while the exact frame waits for its turn to be drawn */
+  private fallback = new Map<string, HTMLCanvasElement>();
+  private spent = 0;
+  /** drawing new frames is capped per displayed frame, so zooming in never freezes */
+  static BUDGET_MS = 4;
+  newFrame(): void { this.spent = 0; }
+  /** Draw the common frames ahead of time, a few milliseconds at a go. */
+  prewarm(): void {
+    const jobs: [number, boolean, boolean, Anim, number][] = [];
+    for (const anim of ['stand', 'walk', 'eat', 'rest', 'run'] as Anim[]) for (const sp of [RABBIT, DEER, FOX, LION]) for (const male of sp === DEER || sp === LION ? [false, true] : [false])
+      for (let f = 0; f < FRAMES[anim]; f++) jobs.push([sp, male, false, anim, f]);
+    let i = 0;
+    const work = () => {
+      const t0 = performance.now();
+      while (i < jobs.length && performance.now() - t0 < 6) { this.spent = 0; this.get(...jobs[i++]); }
+      if (i < jobs.length) setTimeout(work, 30);
+    };
+    setTimeout(work, 300);
+  }
+  get(species: number, male: boolean, young: boolean, anim: Anim, frame: number, tool = 0, look = 0): HTMLCanvasElement | null {
     // deer (antlers), lions (mane) and people look different by sex
     const m = male && (species === HUMAN || (!young && (species === DEER || species === LION)));
     const skin = species === HUMAN ? look % SKINS.length : 0;
-    const key = `${species}${m ? 'm' : 'f'}${young ? 'y' : 'a'}${anim}${frame}.${tool}.${skin}`;
+    const base = `${species}${m ? 'm' : 'f'}${young ? 'y' : 'a'}.${tool}.${skin}`, key = `${base}${anim}${frame}`;
     let c = this.cache.get(key);
-    if (!c) { c = bake(species, m, young, anim, frame / FRAMES[anim], tool, SKINS[skin]); this.cache.set(key, c); }
+    if (c) return c;
+    if (this.spent > SpriteAtlas.BUDGET_MS) return this.fallback.get(base) ?? null;
+    const t0 = performance.now();
+    c = bake(species, m, young, anim, frame / FRAMES[anim], tool, SKINS[skin]);
+    this.spent += performance.now() - t0;
+    this.cache.set(key, c); this.fallback.set(base, c);
     return c;
   }
 }

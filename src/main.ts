@@ -27,12 +27,12 @@ worker.onmessage = (e: MessageEvent<ToMain>) => {
   if (m.type === 'init') { booting = false; worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
   else if (m.type === 'snap') { snap = m.snap; snapAt = performance.now(); renderer.pushSnapshot(m.snap); send({ type: 'recycle', buffer: m.snap.data }, [m.snap.data.buffer]); }
   else if (m.type === 'fields') renderer.setFields(m.plant, m.fertility, snap?.season ?? 0.5);
-  else if (m.type === 'picked') { selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
+  else if (m.type === 'picked') { if (meeting && m.info?.id !== meeting) return; meeting = 0; selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
   else if (m.type === 'events') { events = m.events; history = m.history; drawGraph(graph, history); renderFeed(); }
   else if (m.type === 'saved') { lastSaveAt = performance.now(); if (pendingExport) { download(m.data); pendingExport = false; } else putSave(m.data).catch(() => {}); }
   else if (m.type === 'error') { message = m.message; setTimeout(() => (message = ''), 12000); if (booting) { booting = false; message = 'Your previous world could not be opened, so a new one was started. The old save was kept. (' + m.message + ')'; backupSave().catch(() => {}).finally(() => startWorld(1)); } }
 };
-let pendingExport = false, booting = true;
+let pendingExport = false, booting = true, meeting = 0, bandAskedAt = 0;
 function download(data: ArrayBuffer) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = `lifeforge-${seed}.lfrg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
 function renderFeed() {
@@ -47,7 +47,7 @@ let dragging = false, lx = 0, ly = 0, moved = 0;
 canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; moved = 0; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', e => { if (!dragging) return; const d = canvas.width / window.innerWidth; const dx = (e.clientX - lx) * d, dy = (e.clientY - ly) * d; moved += Math.abs(dx) + Math.abs(dy); cam.x -= dx / cam.zoom; cam.y -= dy / cam.zoom; lx = e.clientX; ly = e.clientY; if (moved > 4) { follow = false; director = false; } });
 canvas.addEventListener('pointerup', e => { dragging = false; if (moved < 5) { const d = canvas.width / window.innerWidth; const p = cam.screenToWorld(e.clientX * d, e.clientY * d); send({ type: 'pick', x: p.x, y: p.y, r: Math.max(1.5, 14 / cam.zoom) }); } });
-canvas.addEventListener('wheel', e => { e.preventDefault(); const d = canvas.width / window.innerWidth; cam.zoomAt(e.clientX * d, e.clientY * d, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); const d = canvas.width / window.innerWidth; cam.zoomToward(e.clientX * d, e.clientY * d, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 window.addEventListener('keydown', e => {
   if ((e.target as HTMLElement).tagName === 'INPUT') return;
   if (e.key === ' ') { paused = !paused; send({ type: 'pause', value: paused }); e.preventDefault(); }
@@ -69,9 +69,9 @@ q('f-imp').addEventListener('change', async ev => { const f = (ev.target as HTML
 let meetIndex = 0;
 q('b-meet').addEventListener('click', () => {
   const ids = renderer.idsOf(HUMAN);
-  if (!ids.length) { send({ type: 'band' }); message = 'A band of people is arriving…'; setTimeout(() => (message = ''), 4000); return; }
+  if (!ids.length) { if (performance.now() - bandAskedAt < 4000) return; bandAskedAt = performance.now(); send({ type: 'band' }); message = 'A band of people is arriving…'; setTimeout(() => (message = ''), 4000); return; }
   const id = ids[meetIndex++ % ids.length]; selected = { id } as CreatureInfo; renderer.selected = id;
-  send({ type: 'inspect', id }); follow = true; director = false; cam.zoom = Math.max(cam.zoom, 26);
+  meeting = id; send({ type: 'inspect', id }); follow = true; director = false; cam.cancelZoom(); cam.zoom = Math.max(cam.zoom, 26);
   const p = renderer.position(id); if (p) { cam.x = p.x; cam.y = p.y; }
 });
 let lastTop = '', lastStats = '', lastMsg = '';
@@ -92,7 +92,9 @@ function directorTick(now: number) {
   const best = recent.reduce((a, b) => (b.importance > a.importance ? b : a)); cam.x += (best.x - cam.x) * 0.0; cam.y += 0; (cam as any)._goal = { x: best.x, y: best.y }; directorUntil = now + 9000;
 }
 function frame(now: number) {
-  fps = fps * 0.9 + (1000 / Math.max(1, now - (frame as any).t || 16)) * 0.1; (frame as any).t = now;
+  const dt = now - ((frame as any).t || now - 16);
+  fps = fps * 0.9 + (1000 / Math.max(1, dt)) * 0.1; (frame as any).t = now;
+  cam.update(dt);
   directorTick(now); const goal = (cam as any)._goal as { x: number; y: number } | undefined;
   if (director && goal) { cam.x += (goal.x - cam.x) * 0.04; cam.y += (goal.y - cam.y) * 0.04; cam.zoom += (14 - cam.zoom) * 0.02; }
   if (follow && selected) { const p = renderer.position(selected.id); if (p) { cam.x += (p.x - cam.x) * 0.15; cam.y += (p.y - cam.y) * 0.15; } else follow = false; }
