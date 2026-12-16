@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { Sim } from './sim';
-import { EventKind } from './events';
+import { recentForFeed } from '../ui/feed';
 import { lessons } from './learning';
 import { SPECIES } from './species';
 import { SPEEDS } from '../render/clock';
@@ -24,7 +24,7 @@ function sendSnap() {
   post({ type: 'snap', snap }, [snap.data.buffer]);
 }
 function sendEvents() {
-  if (!sim) return; const ev = sim.events.toArray(); post({ type: 'events', events: [...ev.filter(e => e.kind >= EventKind.HumanBirth).slice(-30), ...ev.filter(e => e.kind < EventKind.HumanBirth).slice(-60)], history: sim.history.samples.slice(-400), lessons: lessons(sim.ctx, SPECIES.length) });
+  if (!sim) return; const ev = sim.events.toArray(); post({ type: 'events', events: recentForFeed(ev), history: sim.history.samples.slice(-400), lessons: lessons(sim.ctx, SPECIES.length) });
 }
 function handle(m: FromMain) {
   try {
