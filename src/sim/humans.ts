@@ -20,6 +20,7 @@ import { raiseAlarm, takeAlarm } from './social';
 import { nearestBody, bodyOf } from './bodies';
 import { vision } from './environment';
 import { pick } from './flora';
+import { unstick } from './pathing';
 
 const G2 = GENE_COUNT * 2;
 export const CARRY_MAX = 0.6;
@@ -626,6 +627,7 @@ export function stepHuman(ctx: SimContext, i: number): void {
       c.tx[i] = c.alarmX[i]; c.ty[i] = c.alarmY[i]; c.nextDecide[i] = ctx.tick + 3;
     }
   } else if (ctx.tick >= c.nextDecide[i]) decideHuman(ctx, i);
+  unstick(ctx, i);
   actHuman(ctx, i);
   if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   metabolize(ctx, i);

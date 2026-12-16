@@ -4,6 +4,12 @@ export const TREE_BOX = 200, TREE_GROUND = 188;
 export const TREE_CELLS = [3, 8.5, 8];
 type G = CanvasRenderingContext2D;
 
+/** How solid a plant is drawn at a given zoom: canopies thin out as you close in, so you can see into a wood. */
+export function canopyAlpha(kind: number, zoom: number): number {
+  const t = Math.max(0, Math.min(1, (zoom - 14) / 18)), f = t * t * (3 - 2 * t);
+  return 1 - f * (kind === 0 ? 0.55 : 0.82);
+}
+
 export class TreeAtlas {
   private cache = new Map<string, HTMLCanvasElement>();
   get(kind: number, dead: boolean, season: number, fruit: boolean, variant: number): HTMLCanvasElement {

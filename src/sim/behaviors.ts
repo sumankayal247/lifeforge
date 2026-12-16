@@ -10,6 +10,9 @@ import { FLAG_HURT } from './creatures';
 import { escapePoint } from './social';
 import { bodyOf } from './bodies';
 import { browse } from './flora';
+import { waterAhead, detour } from './pathing';
+/** hours a predator will spend on one stalk before it loses interest */
+const STALK_PATIENCE = 10;
 import { RUSH } from './ai';
 /** energy a predator takes in per hour at a carcass: a fox bolts a rabbit, a lion feeds for much of a day */
 const FEED_RATE = [0, 0, 0.055, 0.12, 0];
@@ -47,6 +50,14 @@ export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: n
   let step = sp.baseSpeed * speedMult(c, i) * frac * (adult ? 1 : 0.75) * (c.health[i] < 0.5 ? 0.7 : 1) * (0.4 + 0.6 * Math.min(1, c.stamina[i] * 2.5));
   if (!away) step = Math.min(step, d);
   const ux = dx / d, uy = dy / d;
+  if (!away && d > 1.5 && !waterAt(ctx, tx, ty) && waterAhead(w, c.x[i], c.y[i], tx, ty, 40) && !canWade(ctx, c.species[i], c.x[i] + ux, c.y[i] + uy, ux, uy)) {
+    const via = detour(w, c.x[i], c.y[i], tx, ty, step); // walk round it
+    if (via) {
+      c.vx[i] = via.x - c.x[i]; c.vy[i] = via.y - c.y[i];
+      if (c.vx[i] !== 0 || c.vy[i] !== 0) c.heading[i] = Math.atan2(c.vy[i], c.vx[i]);
+      c.x[i] = via.x; c.y[i] = via.y; return;
+    }
+  }
   // sub-steps so fast animals cannot hop over a narrow river or lake shore
   let nx = c.x[i], ny = c.y[i]; const sub = Math.max(1, Math.ceil(step / 0.8)), each = step / sub;
   for (let k = 0; k < sub; k++) {
@@ -136,7 +147,10 @@ export function act(ctx: SimContext, i: number): void {
     }
     case Action.Drink: {
       if (waterNear(ctx, c.x[i], c.y[i], 1.6)) { c.water[i] = Math.min(1, c.water[i] + 0.09); ctx.mem.remember(i, MEM_WATER, c.x[i], c.y[i], 1); c.vx[i] = 0; c.vy[i] = 0; }
-      else move(ctx, i, c.tx[i], c.ty[i], 0.7);
+      else {
+        move(ctx, i, c.tx[i], c.ty[i], 0.7);
+        if (Math.abs(c.tx[i] - c.x[i]) + Math.abs(c.ty[i] - c.y[i]) < 1.5) { ctx.mem.forget(i, MEM_WATER, c.tx[i], c.ty[i]); c.nextDecide[i] = Math.min(c.nextDecide[i], ctx.tick + 1); } // got here and there is nothing to drink
+      }
       break;
     }
     case Action.Flee: {
@@ -162,6 +176,12 @@ export function act(ctx: SimContext, i: number): void {
       const dist = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]), prey = c.action[slot];
       if (prey === Action.Flee) { c.action[i] = Action.Rest; c.targetSlot[i] = -1; c.targetId[i] = 0; c.nextDecide[i] = ctx.tick + 6; c.vx[i] = 0; c.vy[i] = 0; break; } // blown: let it go
       if (dist <= RUSH[c.species[i]]) { c.action[i] = Action.Hunt; move(ctx, i, c.x[slot], c.y[slot], 1.0); break; }
+      if (++c.pause[i] > STALK_PATIENCE) { // it is not happening: go and try somewhere else
+        const away = Math.atan2(c.y[i] - c.y[slot], c.x[i] - c.x[slot]) + (ctx.rng.next() - 0.5) * 2.4;
+        c.action[i] = Action.Wander; c.targetSlot[i] = -1; c.targetId[i] = 0; c.pause[i] = 0;
+        c.tx[i] = w.clampX(c.x[i] + Math.cos(away) * 14); c.ty[i] = w.clampY(c.y[i] + Math.sin(away) * 14);
+        c.nextDecide[i] = ctx.tick + 12; c.vx[i] = 0; c.vy[i] = 0; break;
+      }
       if (prey === Action.Watch) { c.vx[i] = 0; c.vy[i] = 0; break; } // it has its head up: do not move a muscle
       move(ctx, i, c.x[slot], c.y[slot], 0.3);
       break;
@@ -187,7 +207,7 @@ export function act(ctx: SimContext, i: number): void {
       break;
     }
     case Action.Mate: {
-      if (slot < 0) break;
+      if (slot < 0 || c.energy[i] < 0.3) { c.nextDecide[i] = ctx.tick; break; } // no partner, or too hungry to care
       const d = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]);
       if (d < 1.3) { tryMate(ctx, i, slot); c.nextDecide[i] = ctx.tick + 6; c.vx[i] = 0; c.vy[i] = 0; }
       else move(ctx, i, c.x[slot], c.y[slot], 0.6);

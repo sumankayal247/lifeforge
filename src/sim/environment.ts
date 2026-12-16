@@ -44,6 +44,22 @@ export function markSalt(w: World, seaLevel: number): void {
     if (y > 0) add(i - w.w);
     if (y < w.h - 1) add(i + w.w);
   }
+  markFresh(w);
+}
+/** How far it is, on foot, from every cell to water an animal can drink. */
+function markFresh(w: World): void {
+  const d = w.freshDist, q = new Int32Array(w.w * w.h);
+  d.fill(65535);
+  let head = 0, tail = 0;
+  for (let i = 0; i < d.length; i++) if (w.water[i] > 0.5 && !w.salt[i]) { d[i] = 0; q[tail++] = i; }
+  while (head < tail) {
+    const i = q[head++], x = i % w.w, y = (i / w.w) | 0, nd = d[i] + 1;
+    const add = (j: number) => { if (d[j] === 65535 && w.water[j] <= 0.5) { d[j] = nd; q[tail++] = j; } };
+    if (x > 0) add(i - 1);
+    if (x < w.w - 1) add(i + 1);
+    if (y > 0) add(i - w.w);
+    if (y < w.h - 1) add(i + w.w);
+  }
 }
 /** Sea level of generated terrain: the same elevation quantile the terrain generator floods to. */
 export function seaLevelOf(w: World): number {
