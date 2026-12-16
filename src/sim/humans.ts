@@ -24,6 +24,8 @@ import { unstick } from './pathing';
 
 const G2 = GENE_COUNT * 2;
 export const CARRY_MAX = 0.6;
+/** food in an adult rabbit, in human energy units (a person burns about 0.053 a day) */
+const RABBIT_FOOD = 0.03, RABBIT_BODY = 0.35; // RABBIT_BODY: an adult rabbit's meat in bodies.ts units
 /** ~3 years of nursing suppresses ovulation (birth intervals: !Kung ~4 y, Hadza 3.4 y, Ache 3.1 y). */
 const NURSING = 2.5 * Y;
 /** Extra per-tick risk in the first year; with the background hazard it aims near the ~27% infant mortality of foragers (Volk & Atkinson 2013). */
@@ -476,8 +478,16 @@ export function decideHuman(ctx: SimContext, i: number): Action {
 }
 
 function kill(ctx: SimContext, i: number, prey: number): void {
-  die(ctx, prey, CAUSE_PREDATION); // the animal lies where it fell; the meat still has to be carried home
-  ctx.humans.skill[i] = Math.min(1, ctx.humans.skill[i] + 0.02);
+  const c = ctx.c, h = ctx.humans, sp = c.species[prey], id = c.id[prey], x = c.x[prey], y = c.y[prey];
+  die(ctx, prey, CAUSE_PREDATION); // a deer lies where it fell; the meat still has to be butchered and carried home
+  h.skill[i] = Math.min(1, h.skill[i] + 0.02);
+  if (sp !== RABBIT) return;
+  // a rabbit is picked up whole: about 1 kg of meat, ~1400 kcal, a bit over half of one person's day
+  const b = nearestBody(ctx, x, y, 0.5, k => ctx.bodies.who[k] === id);
+  if (b < 0) return;
+  const meat = RABBIT_FOOD * ctx.bodies.full[b] / RABBIT_BODY;
+  if (h.carry[i] + meat > CARRY_MAX) return; // no room in the pack
+  h.carry[i] += meat; ctx.bodies.id[b] = 0; ctx.bodies.meat[b] = 0;
 }
 
 /** The body of a partner or close relative who died recently and not too far away, or -1. */
