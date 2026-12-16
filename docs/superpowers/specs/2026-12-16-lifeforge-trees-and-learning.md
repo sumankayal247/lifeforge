@@ -29,3 +29,19 @@ when i zoom in" and "we are adding reinforcement learning logics right like this
 - Proof it works: a "Learning" panel plotting per species and per generation: share of predator encounters survived,
   and the mean learned weight for a few readable lessons ("drinking at night: avoided"). Headless A/B test with
   learning on vs off on the same seeds.
+
+## Decisions after the two-agent review (binding)
+Patch 6
+- At most one plant per cell; per-cell index and cover grid are updated on every mutation and rebuilt identically on load.
+- Flora draws randomness from its own stream (seed + tick), never `ctx.rng`. v2-v8 saves are seeded deterministically on load.
+- Browse line: deer keep saplings down, rabbits keep seedlings down; only plants above reach grow into trees.
+- Oaks mast in synchronised years. Most seed lands within 1-2 cells; a little is carried far by animals.
+- Flora travels on the 2 s fields channel, never in the 20 Hz snapshot.
+Patch 7
+- Proof before claims: dangerous vs safe waterhole, four arms (learning, off, shuffled rewards, no inheritance), then move
+  the lions and require the preference to reverse. Genes frozen for the experiment.
+- Witness updates only from real attacks, hooked before `die`. Never punish Flee. Reward drive reduction, not being alive.
+- Learn where as well as what (cost on remembered water/patch targets, cover as context). Multiplicative, clamped bias,
+  switched off when starving or parched, decays toward zero, Int16 weights, own RNG stream.
+- Humans decide by cascade, so they get learned place-avoidance only. No new gene (reuse Habitat as learning rate).
+- With learning off the simulation must hash identically to the build before it.

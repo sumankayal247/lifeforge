@@ -29,7 +29,7 @@ worker.onmessage = (e: MessageEvent<ToMain>) => {
   const m = e.data;
   if (m.type === 'init') { booting = false; clock.reset(); renderer.reset(); setSpeed(); worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
   else if (m.type === 'snap') { snap = m.snap; renderer.pushSnapshot(m.snap, clock.onSnapshot(m.snap.tick, performance.now())); send({ type: 'recycle', buffer: m.snap.data }, [m.snap.data.buffer]); }
-  else if (m.type === 'fields') renderer.setFields(m.plant, m.fertility, snap?.season ?? 0.5);
+  else if (m.type === 'fields') { renderer.setFields(m.plant, m.fertility, snap?.season ?? 0.5); renderer.setFlora(m.flora); }
   else if (m.type === 'picked') { if (meeting && m.info?.id !== meeting) return; meeting = 0; selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
   else if (m.type === 'events') { events = m.events; history = m.history; drawGraph(graph, history); renderFeed(); }
   else if (m.type === 'saved') { lastSaveAt = performance.now(); if (pendingExport) { download(m.data); pendingExport = false; } else putSave(m.data).catch(() => {}); }

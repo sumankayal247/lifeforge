@@ -23,7 +23,8 @@ const SIN = Array.from({ length: RING_ANGLES }, (_, k) => Math.sin((k * 2 * Math
 export function detectionRange(ctx: SimContext, pred: number, prey: number): number {
   const c = ctx.c, w = ctx.world;
   const base = SPECIES[c.species[pred]].baseSense * senseMult(c, pred);
-  const cover = Math.min(1, w.plant[w.idx(Math.floor(w.clampX(c.x[prey])), Math.floor(w.clampY(c.y[prey])))] / 0.6);
+  const at = w.idx(Math.floor(w.clampX(c.x[prey])), Math.floor(w.clampY(c.y[prey])));
+  const cover = Math.min(1, Math.max(w.plant[at] / 0.6, ctx.flora.cover[at] / 3));
   return base * (1 - 0.5 * cover) * vision(c.species[pred], ctx.tick);
 }
 function nearestOf(ctx: SimContext, i: number, kinds: number[], range: number, pred = false): number {

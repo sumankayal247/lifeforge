@@ -9,6 +9,7 @@ import { detectionRange } from './ai';
 import { FLAG_HURT } from './creatures';
 import { escapePoint } from './social';
 import { bodyOf } from './bodies';
+import { browse } from './flora';
 import { RUSH } from './ai';
 /** energy a predator takes in per hour at a carcass: a fox bolts a rabbit, a lion feeds for much of a day */
 const FEED_RATE = [0, 0, 0.055, 0.12, 0];
@@ -126,7 +127,7 @@ export function act(ctx: SimContext, i: number): void {
       if (d > 0.8 && (w.plant[here] < 0.06 || (w.plant[here] < 0.12 && tgtPlant > w.plant[here] * 2.5))) { move(ctx, i, c.tx[i], c.ty[i], 0.7); break; }
       const adult = c.age[i] >= sp.adultAge;
       const got = graze(w, here, sp.bite * (adult ? 1 : 0.5));
-      c.energy[i] = Math.min(1, c.energy[i] + got * sp.food);
+      c.energy[i] = Math.min(1, c.energy[i] + got * sp.food + browse(ctx, c.species[i], here));
       c.water[i] = Math.min(1, c.water[i] + got * sp.forageWater * (0.5 + w.moisture[here]));
       w.nutrients[here] += got * 0.7; // dung returns most of what was eaten to the soil
       c.vx[i] = 0; c.vy[i] = 0;

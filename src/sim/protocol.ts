@@ -28,7 +28,7 @@ export interface CreatureInfo {
 export type ToMain =
   | { type: 'init'; w: number; h: number; elevation: Float32Array; water: Float32Array; seed: number }
   | { type: 'snap'; snap: Snapshot }
-  | { type: 'fields'; plant: Float32Array; fertility: Float32Array }
+  | { type: 'fields'; plant: Float32Array; fertility: Float32Array; flora: Float32Array }
   | { type: 'picked'; info: CreatureInfo | null }
   | { type: 'events'; events: import('./events').SimEvent[]; history: { tick: number; pop: number[] }[] }
   | { type: 'saved'; data: ArrayBuffer }

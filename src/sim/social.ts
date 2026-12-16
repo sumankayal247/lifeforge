@@ -73,7 +73,7 @@ export function escapePoint(ctx: SimContext, i: number, fx: number, fy: number):
     if (!w.inBounds(Math.floor(px), Math.floor(py))) continue;
     const cell = w.idx(Math.floor(px), Math.floor(py));
     if (w.water[cell] > 0.5) continue;
-    const s = w.plant[cell] - 0.04 * Math.abs(k);
+    const s = w.plant[cell] + 0.3 * ctx.flora.cover[cell] - 0.04 * Math.abs(k);
     if (s > bs) { bs = s; best = a; }
   }
   return { x: c.x[i] + Math.cos(best) * 8, y: c.y[i] + Math.sin(best) * 8 };

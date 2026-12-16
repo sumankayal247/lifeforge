@@ -19,6 +19,7 @@ import { MEM_WATER } from './memory';
 import { raiseAlarm, takeAlarm } from './social';
 import { nearestBody, bodyOf } from './bodies';
 import { vision } from './environment';
+import { pick } from './flora';
 
 const G2 = GENE_COUNT * 2;
 export const CARRY_MAX = 0.6;
@@ -339,7 +340,8 @@ function bestForage(ctx: SimContext, i: number, reach: number): { x: number; y: 
     if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
     const j = w.idx(Math.floor(x), Math.floor(y));
     if (w.water[j] > 0.5) continue;
-    const v = w.forage[j] - 0.6 * w.danger[j] - 0.006 * r;
+    const fs = ctx.flora.at[j] - 1;
+    const v = w.forage[j] + (fs >= 0 ? ctx.flora.fruit[fs] * 1.4 : 0) - 0.6 * w.danger[j] - 0.006 * r;
     if (v > bv) { bv = v; bx = x; by = y; }
   }
   return { x: bx, y: by, v: bv };
@@ -515,11 +517,13 @@ export function actHuman(ctx: SimContext, i: number): void {
       if (d > 0.9) { move(ctx, i, c.tx[i], c.ty[i], 0.7); break; }
       c.vx[i] = c.vy[i] = 0;
       const cell = cellOf(ctx, i);
+      const berries = pick(ctx, cell, Math.min(0.06 * ability(ctx, i), CARRY_MAX - h.carry[i]));
+      h.carry[i] += berries;
       const got = Math.min(w.forage[cell], 0.035 * ability(ctx, i), CARRY_MAX - h.carry[i]);
       // working next to someone who knows what they are doing is how foraging is learned
       const taught = c.age[i] < 15 * Y && findNear(ctx, i, 4, j => c.species[j] === HUMAN && c.action[j] === Action.Gather && h.skill[j] > h.skill[i] + 0.2) >= 0;
       if (got > 0) { w.forage[cell] -= got; h.carry[i] += got; h.skill[i] = Math.min(1, h.skill[i] + (taught ? 0.0009 : 0.00015)); }
-      if (got < 0.002 || h.carry[i] >= CARRY_MAX * 0.95) c.nextDecide[i] = ctx.tick;
+      if ((got < 0.002 && berries < 0.002) || h.carry[i] >= CARRY_MAX * 0.95) c.nextDecide[i] = ctx.tick;
       break;
     }
     case Action.Hunt: {

@@ -4,6 +4,7 @@ import { SpriteAtlas, Anim, FRAMES, RATE, BOX, GROUND, MID } from './sprites';
 import { SPECIES, HUMAN } from '../sim/species';
 import { Snapshot, SNAP_STRIDE } from '../sim/protocol';
 import { Action } from '../sim/actions';
+import { TreeAtlas, TREE_CELLS, TREE_BOX, TREE_GROUND } from './trees';
 
 /** Draw layer, kept behind one small interface so a WebGL2 instanced renderer can replace it later. */
 /** width of the sprite box in world cells, per species (rabbit, deer, lion, fox) */
@@ -18,6 +19,8 @@ export class Renderer {
   private g: CanvasRenderingContext2D; private terrain: TerrainCache | null = null; private atlas: SpriteAtlas;
   private worldW = 256; private worldH = 256; private prev = new Map<number, number>(); private prevData: Float32Array = new Float32Array(0); private prevCount = 0;
   private lastSeasonBin = -1; private looks = new Map<number, Look>(); private frameNo = 0; private lastDraw = 0;
+  private trees = new TreeAtlas(); private flora: Float32Array = new Float32Array(0);
+  setFlora(f: Float32Array): void { this.flora = f; }
   /** forget all motion history (new world or loaded save) */
   reset(): void { this.looks.clear(); this.prev.clear(); this.cur = null; this.curCount = 0; this.prevCount = 0; } plant?: Float32Array; fert?: Float32Array; selected = 0; maxSprites = 3000; frameMs = 0;
   constructor(private canvas: HTMLCanvasElement) { this.g = canvas.getContext('2d')!; this.atlas = new SpriteAtlas(); this.atlas.prewarm(); }
@@ -100,8 +103,36 @@ export class Renderer {
     this.drawBodies(snap, cam);
     this.drawCamps(snap, cam, t);
     if (ring) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.ellipse(ring.x, ring.y, ring.r, ring.r * 0.4, 0, 0, 7); g.stroke(); }
-    near.sort((p, q) => (data[p.o + 5] === Action.Carried ? 1 : 0) - (data[q.o + 5] === Action.Carried ? 1 : 0) || p.y - q.y); // animals lower on screen stand in front
+    near.sort((p, q) => (data[p.o + 5] === Action.Carried ? 1 : 0) - (data[q.o + 5] === Action.Carried ? 1 : 0) || p.y - q.y);
+    // trees and shrubs: dots from far away, sprites up close, interleaved with the animals so things pass behind trunks
+    const fl = this.flora, woods: number[] = [];
+    const treeSprites = cam.zoom >= 5.5;
+    for (let q = 0; q < fl.length; q += 5) {
+      const x = fl[q] + 0.5, y = fl[q + 1] + 0.7;
+      if (x < vis.x0 - 5 || x > vis.x1 + 5 || y < vis.y0 - 2 || y > vis.y1 + 8) continue;
+      if (treeSprites) { if (woods.length < 2500) woods.push(q); }
+      else {
+        const kind = fl[q + 2] & 3, sz = (kind === 0 ? 0.7 : 1.3) * (0.4 + fl[q + 3]) * cam.zoom, p = cam.worldToScreen(x, y);
+        g.fillStyle = fl[q + 2] > 3 ? '#6f6a5c' : kind === 0 ? '#4d7a2c' : kind === 1 ? '#1f4a2b' : '#335f22';
+        g.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+      }
+    }
+    woods.sort((a, b) => fl[a + 1] - fl[b + 1]);
+    let wi = 0;
+    const treesUpTo = (screenY: number) => {
+      for (; wi < woods.length; wi++) {
+        const q = woods[wi], p = cam.worldToScreen(fl[q] + 0.5, fl[q + 1] + 0.7);
+        if (p.y > screenY) break;
+        const kind = fl[q + 2] & 3, grown = 0.22 + 0.78 * fl[q + 3], size = TREE_CELLS[kind] * grown * cam.zoom, k = size / TREE_BOX;
+        const img = this.trees.get(kind, fl[q + 2] > 3, snap.season, fl[q + 4] > 0.15, (fl[q] * 7 + fl[q + 1] * 13) % 3);
+        const sway = Math.sin(t * 1.3 + fl[q] * 0.7 + fl[q + 1]) * 0.018;
+        g.setTransform(1, 0, sway, 1, p.x, p.y);
+        g.drawImage(img, -(TREE_BOX / 2) * k, -TREE_GROUND * k, size, size);
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    };
     for (const e of near) {
+      treesUpTo(e.y);
       const o = e.o, id = data[o], sp = data[o + 4], act = data[o + 5], raw = data[o + 6], def = SPECIES[sp];
       const ageShare = data[o + 7] / (def.adultAge / def.maxAge), young = ageShare < 1;
       const anim: Anim = e.moving ? (act === Action.Flee || act === Action.Hunt ? 'run' : 'walk')
@@ -125,6 +156,7 @@ export class Renderer {
       if (raw & 8) { g.strokeStyle = 'rgba(155,227,106,.85)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(e.x, e.y, size * 0.28, size * 0.08, 0, 0, 7); g.stroke(); }
       if (raw & 2) { g.fillStyle = '#e04646'; g.beginPath(); g.arc(e.x, e.y - size * 0.7, Math.max(1.5, size * 0.022), 0, 7); g.fill(); }
     }
+    treesUpTo(Infinity);
     if (this.frameNo % 90 === 0) for (const [id, L] of this.looks) if (this.frameNo - L.seen > 90) this.looks.delete(id);
     this.weather(snap, cam);
     this.frameMs = performance.now() - t0;
