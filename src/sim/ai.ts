@@ -4,8 +4,9 @@ import { groupDefended } from './humans';
 import { raiseAlarm, takeAlarm, herdPull, isHidden, FLIGHT_DISTANCE } from './social';
 import { nearestBody } from './bodies';
 import { unstick } from './pathing';
+import { isActiveHour } from './rhythm';
 import { forgetting, falseAlarm } from './learning';
-import { vision, isDark } from './environment';
+import { vision } from './environment';
 
 /** How close (in cells) a hunter must creep before it rushes: lions charge from a few tens of metres (Schaller 1972), foxes pounce from closer. */
 export const RUSH = [0, 0, 3.2, 2.2, 0];
@@ -105,7 +106,7 @@ export function decide(i: number, ctx: SimContext): Action {
   // Young animals have small senses and no experience of predators: they notice danger late and react weakly.
   const naive = 0.5 + 0.5 * Math.min(1, c.age[i] / sp.adultAge);
   const sense = sp.baseSense * senseMult(c, i) * (0.6 + 0.4 * naive);
-  const night = (ctx.tick % 24) / 24; const isNight = night < 0.22 || night > 0.88;
+  const active = isActiveHour(c.species[i], ctx.tick % 24, c.id[i]);
   let best = Action.Wander as Action, bestU = 0.14;
   let tx = c.x[i] + Math.cos(c.heading[i]) * 6, ty = c.y[i] + Math.sin(c.heading[i]) * 6, tSlot = -1;
   c.targetSlot[i] = -1; c.targetId[i] = 0;
@@ -127,7 +128,7 @@ export function decide(i: number, ctx: SimContext): Action {
         if (c.action[t] !== Action.Hunt && c.action[t] !== Action.Stalk && c.action[i] !== Action.Flee && hunger > 0.5) falseAlarm(ctx, i);
         consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold) * (0.55 + 0.45 * naive), c.x[t], c.y[t], t);
         if (ctx.tick >= c.alarmCool[i]) raiseAlarm(ctx, i, c.x[t], c.y[t], 2);
-      } else if (creeping === 1) consider(Action.Watch, 0.55 + 0.5 * fear, c.x[t], c.y[t], t);
+      } else if (creeping === 1) consider(Action.Watch, 1.0 + 0.5 * fear, c.x[t], c.y[t], t); // nobody dozes with a lion in view
       ctx.mem.remember(i, MEM_DANGER, c.x[t], c.y[t], 0.8);
     }
   }
@@ -150,7 +151,7 @@ export function decide(i: number, ctx: SimContext): Action {
   if (sp.diet === 'herbivore') {
     const own = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
     const patch = bestPatch(ctx, i, sense);
-    let u = 1.6 * Math.pow(hunger, 1.2);
+    let u = 1.6 * Math.pow(hunger, 1.2) + (active && hunger > 0.15 ? 0.3 : 0); // feeding hours
     if (patch.score < 0.02) { const m = ctx.mem.recall(i, MEM_FOOD); if (m) consider(Action.Graze, u * 0.7, m.x, m.y); else consider(Action.Graze, u * 0.45, tx, ty); }
     else { consider(Action.Graze, u, patch.x, patch.y); if (w.plant[own] > 0.1) ctx.mem.remember(i, MEM_FOOD, c.x[i], c.y[i], Math.min(1, w.plant[own] * 1.5)); }
     // Juveniles stay near their mother
@@ -172,9 +173,9 @@ export function decide(i: number, ctx: SimContext): Action {
     }
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
     // lions and foxes are night hunters: by day only real hunger gets them up
-    const shift = isDark(ctx.tick) ? 0.12 : c.energy[i] > 0.35 ? -0.4 : 0;
+    const shift = active ? 0.12 : c.energy[i] > 0.35 ? -0.4 : 0;
     const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5) + shift;
-    if (((eff > 0 && c.energy[i] < 0.8) || (c.energy[i] < 0.92 && (isDark(ctx.tick) || c.energy[i] <= 0.35))) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
+    if (((eff > 0 && c.energy[i] < 0.8) || (c.energy[i] < 0.92 && (active || c.energy[i] <= 0.35))) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
       const kinds = hunger > 0.65 ? sp.hunts : sp.hunts.filter(k => SPECIES[k].mass >= 0.12 * sp.mass); // prey much smaller than the hunter is not worth a chase unless starving (lions skip rabbits, foxes take them)
       // meat already on the ground beats a hunt: both lions and foxes scavenge
       const meal = nearestBody(ctx, c.x[i], c.y[i], sense * 1.5, b => ctx.bodies.meat[b] > 0.03 && ctx.bodies.species[b] !== c.species[i] && ctx.bodies.species[b] !== HUMAN);
@@ -196,6 +197,8 @@ export function decide(i: number, ctx: SimContext): Action {
       }
     }
   }
+  // outside its hours an animal beds down unless a need is pressing (the young would rather stay with their mother)
+  if (hunger < (active ? 0.3 : 0.6) && thirst < (active ? 0.4 : 0.6)) consider(Action.Rest, active ? 0.16 : adult ? 0.95 : 0.45, c.x[i], c.y[i]);
   // home: warren and earth are slept at and returned to, a lion's range pulls more loosely; deer have no den
   if ((best === Action.Wander || best === Action.Rest) && c.species[i] !== 1 && c.homeX[i] >= 0 && ctx.tick >= c.dispUntil[i]) {
     const far = Math.hypot(c.homeX[i] - c.x[i], c.homeY[i] - c.y[i]), leash = c.species[i] === 2 ? 45 : c.species[i] === 3 ? 25 : 12;
@@ -234,7 +237,6 @@ export function decide(i: number, ctx: SimContext): Action {
   }
   if (ctx.tick < c.dispUntil[i] && c.energy[i] > 0.3 && c.water[i] > 0.3 && Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 1.5) consider(Action.Wander, 0.95, c.tx[i], c.ty[i]);
   // Rest when comfortable (and at night)
-  if (hunger < 0.4 && thirst < 0.4) consider(Action.Rest, isNight ? 0.42 : 0.16 + 0.1 * (1 - social) * 0, c.x[i], c.y[i]);
   if ((best === Action.Stalk || best === Action.Watch) && c.action[i] !== best) c.pause[i] = 0; // a new stalk or stare starts its clock
   c.action[i] = best; c.tx[i] = tx; c.ty[i] = ty;
   if (tSlot >= 0) { c.targetSlot[i] = tSlot; c.targetId[i] = c.id[tSlot]; }

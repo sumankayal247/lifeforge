@@ -98,7 +98,7 @@ test('a lion loses its nerve when several armed adults close on it', () => {
   expect(decide(l, ctx)).toBe(Action.Flee);
 });
 test('people sitting together at night talk, and pass on where water is', () => {
-  const ctx = arena(); ctx.tick = 1223; // late evening
+  const ctx = arena(); ctx.tick = 1220; // 20:00, round the fire
   const k = foundCamp(ctx, 60, 60); ctx.camps.store[k] = 500;
   const a = person(ctx, k, 30, 60, 60), b = person(ctx, k, 40, 61, 60);
   ctx.humans.traits.fill(255); ctx.mem.remember(a, MEM_WATER, 9, 9, 1);
