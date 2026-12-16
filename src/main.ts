@@ -9,6 +9,7 @@ import { describe, when } from './ui/narrative';
 import { putSave, getSave, clearSave, backupSave } from './persist/idb';
 import { TICKS_PER_YEAR } from './sim/plants';
 import { TickClock, SPEEDS, DEFAULT_SPEED } from './render/clock';
+import { TABS, FeedLog } from './ui/feed';
 const clock = new TickClock();
 function setSpeed() { clock.setRate(SPEEDS[speed].tps); send({ type: 'speed', value: SPEEDS[speed].tps }); }
 
@@ -27,7 +28,7 @@ window.addEventListener('resize', resize); resize();
 function startWorld(s: number) { seed = s; selected = null; renderer.selected = 0; send({ type: 'start', seed: s, w: 256, h: 256, capacity: 20000 }); }
 worker.onmessage = (e: MessageEvent<ToMain>) => {
   const m = e.data;
-  if (m.type === 'init') { booting = false; clock.reset(); renderer.reset(); setSpeed(); worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
+  if (m.type === 'init') { booting = false; feedOpened = false; events = []; snap = null; feedLog.clear(0); clock.reset(); renderer.reset(); setSpeed(); worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
   else if (m.type === 'snap') { snap = m.snap; renderer.pushSnapshot(m.snap, clock.onSnapshot(m.snap.tick, performance.now())); send({ type: 'recycle', buffer: m.snap.data }, [m.snap.data.buffer]); }
   else if (m.type === 'fields') { renderer.setFields(m.plant, m.fertility, snap?.season ?? 0.5); renderer.setFlora(m.flora); }
   else if (m.type === 'picked') { if (meeting && m.info?.id !== meeting) return; meeting = 0; selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
@@ -42,13 +43,32 @@ function renderLearned(ls: import('./sim/learning').Lesson[]) {
   const rows = ls.filter(l => l.species !== HUMAN && l.animals > 0).map(l => `<tr><td style="color:${SPECIES[l.species].color}">${SPECIES[l.species].name}</td><td style="text-align:right">${l.wary >= 0 ? '+' : ''}${Math.round(l.wary * 100)}</td><td style="text-align:right">${l.cover >= 0 ? '+' : ''}${Math.round(l.cover * 100)}</td><td style="text-align:right">${l.generation.toFixed(1)}</td></tr>`).join('');
   document.getElementById('learned')!.innerHTML = rows ? `<div style="margin-top:6px;opacity:.7">What they have learned</div><table style="width:100%;font-size:11px;border-collapse:collapse"><tr style="opacity:.6"><td></td><td style="text-align:right">wariness</td><td style="text-align:right">likes cover</td><td style="text-align:right">generation</td></tr>${rows}</table>` : '';
 }
+// Event log. The tab bar is built once; each tab is a live view that starts empty when opened or cleared.
+feed.innerHTML = `<div id="feed-tabs" style="display:flex;flex-wrap:wrap;gap:3px;margin:8px 0 4px">${TABS.map(t => `<button data-tab="${t}" style="padding:1px 6px;font-size:11px">${t}</button>`).join('')}<button id="feed-clear" style="padding:1px 6px;font-size:11px;margin-left:auto">Clear</button></div><div id="feed-list" style="max-height:38vh;overflow-y:auto;overscroll-behavior:contain"></div>`;
+const feedList = document.getElementById('feed-list')!, tabBtns = Array.from(feed.querySelectorAll<HTMLButtonElement>('button[data-tab]'));
+const feedLog = new FeedLog();
+const nowTick = () => snap?.tick ?? 0;
+tabBtns.forEach(b => b.addEventListener('click', () => { feedLog.open(b.dataset.tab!, nowTick()); renderFeed(); feedList.scrollTop = 0; b.blur(); }));
+document.getElementById('feed-clear')!.addEventListener('click', ev => { feedLog.clear(nowTick()); renderFeed(); (ev.currentTarget as HTMLElement).blur(); });
+feedList.addEventListener('click', ev => {
+  const row = (ev.target as HTMLElement).closest<HTMLElement>('div[data-k]'), e = row && feedLog.items[Number(row.dataset.k)];
+  if (e && (e.x || e.y)) { cam.x = e.x; cam.y = e.y; cam.cancelZoom(); cam.zoom = Math.max(cam.zoom, 8); follow = false; }
+});
+let feedOpened = false, feedHtml = '';
 function renderFeed() {
-  const people = events.filter(e => e.kind >= EventKind.HumanBirth).slice(-10).reverse();
-  const wild = events.filter(e => e.kind < EventKind.HumanBirth && (e.kind !== EventKind.Birth || e.count > 3)).slice(-10).reverse();
-  const list = [...people, ...wild], row = (e: SimEvent) => `<div data-k="${list.indexOf(e)}">${describe(e, worldW, worldH)}</div>`;
-  feed.innerHTML = (people.length ? '<div style="margin-top:6px;color:#f06292">People</div>' + people.map(row).join('') : '') + '<div style="margin-top:6px;opacity:.7">The wild</div>' + wild.map(row).join('');
-  feed.querySelectorAll('div[data-k]').forEach(el => el.addEventListener('click', () => { const e = list[Number((el as HTMLElement).dataset.k)]; if (e.x || e.y) { cam.x = e.x; cam.y = e.y; cam.zoom = Math.max(cam.zoom, 8); follow = false; } }));
+  tabBtns.forEach(b => { const on = b.dataset.tab === feedLog.tab; b.style.background = on ? '#3f8a5c' : ''; b.style.borderColor = on ? '#8fe0ab' : ''; });
+  if (!feedOpened && snap) { feedOpened = true; feedLog.clear(snap.tick); }
+  feedLog.add(events);
+  const html = feedLog.items.length
+    ? feedLog.items.map((e, k) => `<div data-k="${k}"${e.kind >= EventKind.HumanBirth ? ' style="color:#f8a5c0"' : ''}>${describe(e, worldW, worldH)}</div>`).join('')
+    : '<div style="opacity:.6;cursor:default">Nothing yet. New events will appear here.</div>';
+  if (html === feedHtml) return;
+  // new rows arrive at the top: if you have scrolled down to read, stay where you were
+  const at = feedList.scrollTop, before = feedList.scrollHeight;
+  feedList.innerHTML = feedHtml = html;
+  if (at > 4) feedList.scrollTop = at + (feedList.scrollHeight - before);
 }
+renderFeed();
 // ---- input ----
 let dragging = false, lx = 0, ly = 0, moved = 0;
 canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; moved = 0; canvas.setPointerCapture(e.pointerId); });
