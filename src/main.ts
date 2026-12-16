@@ -1,12 +1,12 @@
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
-import { SPECIES } from './sim/species';
+import { SPECIES, HUMAN } from './sim/species';
 import { ToMain, Snapshot, CreatureInfo, FromMain } from './sim/protocol';
 import { SimEvent, EventKind } from './sim/events';
 import { drawGraph, Sample } from './ui/graphs';
 import { renderInspector } from './ui/inspector';
 import { describe, when } from './ui/narrative';
-import { putSave, getSave, clearSave } from './persist/idb';
+import { putSave, getSave, clearSave, backupSave } from './persist/idb';
 import { TICKS_PER_YEAR } from './sim/plants';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement, hud = document.getElementById('hud')!, graph = document.getElementById('graph') as HTMLCanvasElement;
@@ -30,14 +30,16 @@ worker.onmessage = (e: MessageEvent<ToMain>) => {
   else if (m.type === 'picked') { selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
   else if (m.type === 'events') { events = m.events; history = m.history; drawGraph(graph, history); renderFeed(); }
   else if (m.type === 'saved') { lastSaveAt = performance.now(); if (pendingExport) { download(m.data); pendingExport = false; } else putSave(m.data).catch(() => {}); }
-  else if (m.type === 'error') { message = m.message; setTimeout(() => (message = ''), 12000); if (booting) { booting = false; message = 'Your previous world was saved by an older version, so a new world was started. (' + m.message + ')'; clearSave().finally(() => startWorld(1)); } }
+  else if (m.type === 'error') { message = m.message; setTimeout(() => (message = ''), 12000); if (booting) { booting = false; message = 'Your previous world could not be opened, so a new one was started. The old save was kept. (' + m.message + ')'; backupSave().catch(() => {}).finally(() => startWorld(1)); } }
 };
 let pendingExport = false, booting = true;
 function download(data: ArrayBuffer) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = `lifeforge-${seed}.lfrg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
 function renderFeed() {
-  const list = events.filter(e => e.kind !== EventKind.Birth || e.count > 3).slice(-14).reverse();
-  feed.innerHTML = '<div style="margin-top:6px;opacity:.7">Recent events</div>' + list.map((e, k) => `<div data-k="${k}">${describe(e, worldW, worldH)}</div>`).join('');
+  const people = events.filter(e => e.kind >= EventKind.HumanBirth).slice(-10).reverse();
+  const wild = events.filter(e => e.kind < EventKind.HumanBirth && (e.kind !== EventKind.Birth || e.count > 3)).slice(-10).reverse();
+  const list = [...people, ...wild], row = (e: SimEvent) => `<div data-k="${list.indexOf(e)}">${describe(e, worldW, worldH)}</div>`;
+  feed.innerHTML = (people.length ? '<div style="margin-top:6px;color:#f06292">People</div>' + people.map(row).join('') : '') + '<div style="margin-top:6px;opacity:.7">The wild</div>' + wild.map(row).join('');
   feed.querySelectorAll('div[data-k]').forEach(el => el.addEventListener('click', () => { const e = list[Number((el as HTMLElement).dataset.k)]; if (e.x || e.y) { cam.x = e.x; cam.y = e.y; cam.zoom = Math.max(cam.zoom, 8); follow = false; } }));
 }
 // ---- input ----
@@ -56,7 +58,7 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'Home') cam.fit(worldW, worldH);
 });
 // ---- HUD: buttons are built once (static listeners); only the stats text updates ----
-hud.innerHTML = `<div id="h-top"></div><div id="h-stats"></div><div id="h-btns"><button id="b-pause">Pause</button> <button id="b-slow">−</button> <button id="b-fast">+</button> <button id="b-save">Export</button> <label class="b"><input id="f-imp" type="file" style="display:none" accept=".lfrg">Import</label> <button id="b-new">New world</button></div><span style="opacity:.65;font-size:11px">drag pan · wheel zoom · click inspect · F follow · C director · space pause · 1-5 speed · . step</span><div id="h-msg" style="color:#f99"></div>`;
+hud.innerHTML = `<div id="h-top"></div><div id="h-stats"></div><div id="h-btns"><button id="b-pause">Pause</button> <button id="b-slow">−</button> <button id="b-fast">+</button> <button id="b-save">Export</button> <label class="b"><input id="f-imp" type="file" style="display:none" accept=".lfrg">Import</label> <button id="b-new">New world</button> <button id="b-meet">Meet someone</button></div><span style="opacity:.65;font-size:11px">drag pan · wheel zoom · click inspect · F follow · C director · space pause · 1-5 speed · . step</span><div id="h-msg" style="color:#f99"></div>`;
 const q = (id: string) => document.getElementById(id)!;
 q('b-pause').addEventListener('click', () => { paused = !paused; send({ type: 'pause', value: paused }); });
 q('b-slow').addEventListener('click', () => { speed = SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)]; send({ type: 'speed', value: speed }); });
@@ -64,6 +66,14 @@ q('b-fast').addEventListener('click', () => { speed = SPEEDS[Math.min(SPEEDS.len
 q('b-save').addEventListener('click', () => { pendingExport = true; send({ type: 'save' }); });
 q('b-new').addEventListener('click', () => { clearSave().finally(() => startWorld(Math.floor(Math.random() * 1e6) + 1)); });
 q('f-imp').addEventListener('change', async ev => { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) { const data = await f.arrayBuffer(); send({ type: 'load', data }, [data]); (ev.target as HTMLInputElement).value = ''; } });
+let meetIndex = 0;
+q('b-meet').addEventListener('click', () => {
+  const ids = renderer.idsOf(HUMAN);
+  if (!ids.length) { send({ type: 'band' }); message = 'A band of people is arriving…'; setTimeout(() => (message = ''), 4000); return; }
+  const id = ids[meetIndex++ % ids.length]; selected = { id } as CreatureInfo; renderer.selected = id;
+  send({ type: 'inspect', id }); follow = true; director = false; cam.zoom = Math.max(cam.zoom, 26);
+  const p = renderer.position(id); if (p) { cam.x = p.x; cam.y = p.y; }
+});
 let lastTop = '', lastStats = '', lastMsg = '';
 function updateHud() {
   const s = snap; const top = `<b>LIFEFORGE</b> ${s ? when(s.tick) : ''} · day ${s ? Math.floor((s.tick % TICKS_PER_YEAR) / 24) + 1 : '-'}`;
@@ -73,6 +83,7 @@ function updateHud() {
   if (stats !== lastStats) { lastStats = stats; q('h-stats').innerHTML = stats; }
   if (message !== lastMsg) { lastMsg = message; q('h-msg').textContent = message; }
   q('b-pause').textContent = paused ? 'Resume' : 'Pause';
+  q('b-meet').textContent = s && !s.populations[HUMAN] ? 'Add people' : 'Meet someone';
 }
 // ---- director: glide to the most important recent event ----
 function directorTick(now: number) {

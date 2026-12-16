@@ -1,13 +1,13 @@
 import { Camera } from './camera';
 import { TerrainCache } from './terrainCache';
 import { SpriteAtlas, Anim, FRAMES, RATE, BOX, GROUND, MID } from './sprites';
-import { SPECIES } from '../sim/species';
+import { SPECIES, HUMAN } from '../sim/species';
 import { Snapshot, SNAP_STRIDE } from '../sim/protocol';
 import { Action } from '../sim/actions';
 
 /** Draw layer, kept behind one small interface so a WebGL2 instanced renderer can replace it later. */
 /** width of the sprite box in world cells, per species (rabbit, deer, lion, fox) */
-const SPRITE_CELLS = [2.1, 4.7, 5.1, 3.4];
+const SPRITE_CELLS = [2.1, 4.7, 5.1, 3.4, 4.0];
 
 export class Renderer {
   private g: CanvasRenderingContext2D; private terrain: TerrainCache | null = null; private atlas: SpriteAtlas;
@@ -30,6 +30,7 @@ export class Renderer {
   private cur: Float32Array | null = null; private curCount = 0;
   /** nearest drawn creature id to a world point (for clicking) */
   pickLocal(x: number, y: number, r: number): number { const d = this.cur; if (!d) return 0; let best = 0, bd = r * r; for (let k = 0; k < this.curCount; k++) { const o = k * SNAP_STRIDE, dd = (d[o + 1] - x) ** 2 + (d[o + 2] - y) ** 2; if (dd < bd) { bd = dd; best = d[o]; } } return best; }
+  idsOf(species: number): number[] { const d = this.cur, out: number[] = []; if (d) for (let k = 0; k < this.curCount; k++) if (d[k * SNAP_STRIDE + 4] === species) out.push(d[k * SNAP_STRIDE]); return out; }
   position(id: number): { x: number; y: number } | null { const d = this.cur; if (!d) return null; for (let k = 0; k < this.curCount; k++) if (d[k * SNAP_STRIDE] === id) return { x: d[k * SNAP_STRIDE + 1], y: d[k * SNAP_STRIDE + 2] }; return null; }
   draw(snap: Snapshot, cam: Camera, alpha: number): void {
     const t0 = performance.now(); const g = this.g, cv = this.canvas;
@@ -55,31 +56,78 @@ export class Renderer {
       const sp = data[o + 4], def = SPECIES[sp];
       const juvenile = data[o + 7] < def.adultAge / def.maxAge;
       const s = cam.worldToScreen(x, y);
-      if (sprites && near.length < this.maxSprites) near.push({ o, x: s.x, y: s.y, moving });
-      else {
+      if (sprites && (sp === HUMAN || near.length < this.maxSprites)) near.push({ o, x: s.x, y: s.y, moving });
+      else if (sp === HUMAN) { // people stay easy to find from far away
+        const r = Math.max(2.6, cam.zoom * 0.55); g.fillStyle = def.color; g.strokeStyle = '#fff'; g.lineWidth = 1;
+        g.beginPath(); g.arc(s.x, s.y, r, 0, 7); g.fill(); g.stroke();
+      } else {
         const px = Math.max(1.6, def.size * cam.zoom * (juvenile ? 0.7 : 1) * 0.9); g.fillStyle = def.color;
         g.fillRect(s.x - px / 2, s.y - px / 2, px, px);
       }
       if (id === this.selected) ring = { x: s.x, y: s.y, r: Math.max(8, SPRITE_CELLS[sp] * cam.zoom * (juvenile ? 0.21 : 0.32)) };
     }
+    this.drawCamps(snap, cam, t);
     if (ring) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.ellipse(ring.x, ring.y, ring.r, ring.r * 0.4, 0, 0, 7); g.stroke(); }
     near.sort((p, q) => p.y - q.y); // animals lower on screen stand in front
     for (const e of near) {
       const o = e.o, id = data[o], sp = data[o + 4], act = data[o + 5], raw = data[o + 6], def = SPECIES[sp];
       const ageShare = data[o + 7] / (def.adultAge / def.maxAge), young = ageShare < 1;
       const anim: Anim = e.moving ? (act === Action.Flee || act === Action.Hunt ? 'run' : 'walk')
-        : act === Action.Rest ? 'rest' : act === Action.Graze || act === Action.Drink ? 'eat' : 'stand';
+        : act === Action.Rest ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build ? 'eat' : 'stand';
+      const tool = sp !== HUMAN ? 0 : act === Action.Hunt ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
       const frames = FRAMES[anim], frame = Math.floor((t * RATE[anim] + id * 0.618) * frames) % frames;
       const size = SPRITE_CELLS[sp] * cam.zoom * (young ? 0.5 + 0.35 * ageShare : 1), k = size / BOX;
       g.save(); g.translate(e.x, e.y);
       if (Math.cos(data[o + 3]) < 0) g.scale(-1, 1);
-      g.drawImage(this.atlas.get(sp, (raw & 64) !== 0, young, anim, frame), -MID * k, -GROUND * k, size, size);
+      g.drawImage(this.atlas.get(sp, (raw & 64) !== 0, young, anim, frame, tool, id), -MID * k, -GROUND * k, size, size);
       g.restore();
       if (raw & 8) { g.strokeStyle = 'rgba(155,227,106,.85)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(e.x, e.y, size * 0.28, size * 0.08, 0, 0, 7); g.stroke(); }
       if (raw & 2) { g.fillStyle = '#e04646'; g.beginPath(); g.arc(e.x, e.y - size * 0.7, Math.max(1.5, size * 0.022), 0, 7); g.fill(); }
     }
     this.weather(snap, cam);
     this.frameMs = performance.now() - t0;
+  }
+  /** shelters, campfires and gardens; abandoned camps stay as grey ruins until they rot */
+  private drawCamps(snap: Snapshot, cam: Camera, t: number): void {
+    const g = this.g, c = snap.camps, z = cam.zoom;
+    if (!c) return;
+    for (let k = 0; k < c.length; k += 5) {
+      const hut = c[k + 2], people = c[k + 3], garden = c[k + 4], p = cam.worldToScreen(c[k], c[k + 1]);
+      if (p.x < -15 * z || p.y < -15 * z || p.x > this.canvas.width + 15 * z || p.y > this.canvas.height + 15 * z) continue;
+      if (z < 6) {
+        const r = Math.max(5, z * 3);
+        g.strokeStyle = people ? 'rgba(255,190,90,.95)' : 'rgba(190,190,190,.6)'; g.lineWidth = 1.5;
+        g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.stroke();
+        if (people) { g.fillStyle = 'rgba(255,160,50,.22)'; g.fill(); }
+        continue;
+      }
+      if (garden) for (let n = 0; n < 40; n++) {
+        const a = n * 2.399, r = (2.2 + Math.sqrt(n) * 0.85) * z, x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r * 0.7;
+        g.fillStyle = n % 3 ? '#3f7d2a' : '#d9a62e'; g.beginPath(); g.ellipse(x, y, z * 0.3, z * 0.42, 0, 0, 7); g.fill();
+      }
+      const huts = Math.min(6, 1 + Math.floor(hut * 2));
+      if (hut > 0.02) for (let n = 0; n < huts; n++) {
+        const a = -2.6 + n * 1.12, x = p.x + Math.cos(a) * 4.6 * z, y = p.y + Math.sin(a) * 3.2 * z, w = 1.7 * z, hh = 2.3 * z * (0.55 + 0.45 * Math.min(1, hut));
+        g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(x, y, w * 1.15, w * 0.3, 0, 0, 7); g.fill();
+        g.fillStyle = people ? '#b89455' : '#8d8a7e';
+        g.beginPath(); g.moveTo(x - w, y); g.quadraticCurveTo(x - w * 0.75, y - hh * 0.85, x, y - hh); g.quadraticCurveTo(x + w * 0.75, y - hh * 0.85, x + w, y); g.closePath(); g.fill();
+        g.strokeStyle = people ? '#80602c' : '#605d54'; g.lineWidth = Math.max(0.6, z * 0.07);
+        for (let q = -3; q <= 3; q++) { g.beginPath(); g.moveTo(x, y - hh); g.quadraticCurveTo(x + q * w * 0.24, y - hh * 0.55, x + q * w * 0.32, y); g.stroke(); }
+        g.fillStyle = '#241a10'; g.beginPath(); g.ellipse(x, y, w * 0.34, hh * 0.42, 0, Math.PI, 0); g.fill();
+      }
+      if (people) { // campfire
+        const fl = 1 + 0.12 * Math.sin(t * 9 + k) + 0.08 * Math.sin(t * 17);
+        const gl = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 6 * z);
+        gl.addColorStop(0, 'rgba(255,170,60,.45)'); gl.addColorStop(1, 'rgba(255,170,60,0)');
+        g.fillStyle = gl; g.beginPath(); g.arc(p.x, p.y, 6 * z, 0, 7); g.fill();
+        g.strokeStyle = '#4a3320'; g.lineWidth = z * 0.22; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(p.x - z * 0.8, p.y + z * 0.15); g.lineTo(p.x + z * 0.8, p.y - z * 0.2); g.moveTo(p.x - z * 0.7, p.y - z * 0.25); g.lineTo(p.x + z * 0.75, p.y + z * 0.2); g.stroke();
+        for (const [col, sc] of [['#ff6a1a', 1], ['#ffb52e', 0.68], ['#fff0a0', 0.38]] as const) {
+          const hh = 1.7 * z * sc * fl, w = 0.6 * z * sc;
+          g.fillStyle = col; g.beginPath(); g.moveTo(p.x - w, p.y); g.quadraticCurveTo(p.x - w, p.y - hh * 0.5, p.x + Math.sin(t * 6) * w * 0.3, p.y - hh); g.quadraticCurveTo(p.x + w, p.y - hh * 0.5, p.x + w, p.y); g.closePath(); g.fill();
+        }
+      }
+    }
   }
   /** day/night overlay, rain streaks from the real rainfall value, vignette when zoomed out */
   private weather(snap: Snapshot, cam: Camera): void {
