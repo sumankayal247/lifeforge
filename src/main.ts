@@ -8,7 +8,7 @@ import { renderInspector } from './ui/inspector';
 import { describe, when } from './ui/narrative';
 import { putSave, getSave, clearSave, backupSave } from './persist/idb';
 import { TICKS_PER_YEAR } from './sim/plants';
-import { TickClock, SPEEDS } from './render/clock';
+import { TickClock, SPEEDS, DEFAULT_SPEED } from './render/clock';
 const clock = new TickClock();
 function setSpeed() { clock.setRate(SPEEDS[speed].tps); send({ type: 'speed', value: SPEEDS[speed].tps }); }
 
@@ -17,7 +17,7 @@ const inspectEl = document.getElementById('inspect')!, feed = document.getElemen
 const cam = new Camera(window.innerWidth, window.innerHeight), renderer = new Renderer(canvas);
 const worker = new Worker(new URL('./sim/worker.ts', import.meta.url), { type: 'module' });
 const send = (m: FromMain, t: Transferable[] = []) => worker.postMessage(m, t);
-let snap: Snapshot | null = null, worldW = 256, worldH = 256, speed = 0, paused = false, selected: CreatureInfo | null = null;
+let snap: Snapshot | null = null, worldW = 256, worldH = 256, speed = DEFAULT_SPEED, paused = false, selected: CreatureInfo | null = null;
 let follow = false, director = false, directorUntil = 0, history: Sample[] = [], events: SimEvent[] = [], seed = 1, message = '', lastSaveAt = performance.now(), fps = 0;
 
 
@@ -54,14 +54,14 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); const d = canvas.wid
 window.addEventListener('keydown', e => {
   if ((e.target as HTMLElement).tagName === 'INPUT') return;
   if (e.key === ' ') { paused = !paused; send({ type: 'pause', value: paused }); e.preventDefault(); }
-  else if (e.key >= '0' && e.key <= '9') { speed = e.key === '0' ? SPEEDS.length - 1 : Number(e.key) - 1; setSpeed(); }
+  else if (e.key >= '1' && e.key <= String(SPEEDS.length)) { speed = Number(e.key) - 1; setSpeed(); }
   else if (e.key === 'f' || e.key === 'F') follow = !follow && !!selected;
   else if (e.key === 'c' || e.key === 'C') { director = !director; directorUntil = 0; }
   else if (e.key === '.') send({ type: 'step' });
   else if (e.key === 'Home') cam.fit(worldW, worldH);
 });
 // ---- HUD: buttons are built once (static listeners); only the stats text updates ----
-hud.innerHTML = `<div id="h-top"></div><div id="h-stats"></div><div id="h-btns"><button id="b-pause">Pause</button> <button id="b-save">Export</button> <label class="b"><input id="f-imp" type="file" style="display:none" accept=".lfrg">Import</label> <button id="b-new">New world</button> <button id="b-meet">Meet someone</button></div><div id="h-speeds" style="display:flex;flex-wrap:wrap;gap:3px;margin:5px 0">${SPEEDS.map((v, k) => `<button data-speed="${k}" title="${v.hint}">${v.label}</button>`).join('')}</div><span style="opacity:.65;font-size:11px">drag pan · wheel zoom · click inspect · F follow · C director · space pause · 1-9, 0 speed · . step</span><div id="h-msg" style="color:#f99"></div>`;
+hud.innerHTML = `<div id="h-top"></div><div id="h-stats"></div><div id="h-btns"><button id="b-pause">Pause</button> <button id="b-save">Export</button> <label class="b"><input id="f-imp" type="file" style="display:none" accept=".lfrg">Import</label> <button id="b-new">New world</button> <button id="b-meet">Meet someone</button></div><div id="h-speeds" style="display:flex;flex-wrap:wrap;gap:3px;margin:5px 0">${SPEEDS.map((v, k) => `<button data-speed="${k}" title="${v.hint}">${v.label}</button>`).join('')}</div><span style="opacity:.65;font-size:11px">drag pan · wheel zoom · click inspect · F follow · C director · space pause · 1-8 speed · . step</span><div id="h-msg" style="color:#f99"></div>`;
 const q = (id: string) => document.getElementById(id)!;
 q('b-pause').addEventListener('click', () => { paused = !paused; send({ type: 'pause', value: paused }); });
 const speedBtns = Array.from(hud.querySelectorAll<HTMLButtonElement>('button[data-speed]'));
