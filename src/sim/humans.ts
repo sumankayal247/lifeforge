@@ -63,9 +63,11 @@ export class Camps {
   store = new Float32Array(MAX_CAMPS); hut = new Float32Array(MAX_CAMPS);
   residents = new Uint32Array(MAX_CAMPS); settledAt = new Uint32Array(MAX_CAMPS);
   garden = new Uint8Array(MAX_CAMPS);
+  /** the waterhole everyone at the camp knows (-1 if there is none) */
+  wx = new Float32Array(MAX_CAMPS).fill(-1); wy = new Float32Array(MAX_CAMPS).fill(-1);
   /** [0] = next camp id */ meta = new Uint32Array([1]);
 }
-export const CAMP_FIELDS = ['id', 'x', 'y', 'store', 'hut', 'residents', 'settledAt', 'garden', 'meta'] as const;
+export const CAMP_FIELDS = ['id', 'x', 'y', 'store', 'hut', 'residents', 'settledAt', 'garden', 'wx', 'wy', 'meta'] as const;
 
 /** Edible wild food (tubers, nuts, berries): patchy, and separate from the grass that deer and rabbits eat. */
 export function initForage(world: World, seed: number): void {
@@ -94,9 +96,22 @@ export function foundCamp(ctx: SimContext, x: number, y: number): number {
   for (let s = 0; s < MAX_CAMPS; s++) if (k.id[s] === 0) {
     k.id[s] = k.meta[0]++; k.x[s] = w.clampX(x); k.y[s] = w.clampY(y);
     k.store[s] = 0; k.hut[s] = 0; k.residents[s] = 0; k.settledAt[s] = ctx.tick; k.garden[s] = 0;
+    findWaterhole(ctx, s);
     return s;
   }
   return -1;
+}
+/** Nearest water to a camp, searched in growing rings. */
+function findWaterhole(ctx: SimContext, s: number): void {
+  const k = ctx.camps, w = ctx.world, cx = Math.floor(k.x[s]), cy = Math.floor(k.y[s]);
+  k.wx[s] = -1; k.wy[s] = -1;
+  let best = Infinity;
+  for (let r = 0; r < Math.max(w.w, w.h) && r * r <= best; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx += (Math.abs(dy) === r ? 1 : 2 * r) || 1) {
+      const x = cx + dx, y = cy + dy, d = dx * dx + dy * dy;
+      if (d < best && w.inBounds(x, y) && w.water[w.idx(x, y)] > 0.5) { best = d; k.wx[s] = x + 0.5; k.wy[s] = y + 0.5; }
+    }
+  }
 }
 
 export function spawnHuman(ctx: SimContext, x: number, y: number, age: number, sex: number, camp: number): number {
@@ -289,7 +304,8 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     return go(Action.Flee, Reason.Flee, c.x[lion], c.y[lion], lion, 3);
   }
   if (thirst > 0.35) {
-    const wt = findWater(ctx, i, sense * 1.5) ?? ctx.mem.recall(i, MEM_WATER) ?? moistureScent(ctx, i, sense);
+    const hole = camp >= 0 && ctx.camps.wx[camp] >= 0 ? { x: ctx.camps.wx[camp], y: ctx.camps.wy[camp] } : null;
+    const wt = findWater(ctx, i, sense * 1.5) ?? ctx.mem.recall(i, MEM_WATER) ?? hole ?? moistureScent(ctx, i, sense);
     return go(Action.Drink, Reason.Thirsty, wt.x, wt.y);
   }
   if (hunger > 0.4) {
@@ -428,7 +444,7 @@ export function stepHuman(ctx: SimContext, i: number): void {
   actHuman(ctx, i);
   if (c.age[i] < 3 * Y) { // nursed and fed by the mother, or by the camp if she is gone
     if (c.age[i] < Y && ctx.rng.next() < INFANT_HAZARD) { die(ctx, i, CAUSE_DISEASE); return; }
-    if (c.energy[i] < 0.8) {
+    if (c.energy[i] < 0.8 || c.water[i] < 0.8) {
       const h = ctx.humans, mother = ((ctx.tick + c.id[i]) & 3) === 0 ? findNear(ctx, i, 6, j => c.id[j] === h.kin[i * 6]) : -2;
       if (mother >= 0 && c.energy[mother] > 0.25) { c.energy[i] += 0.02; c.energy[mother] -= 0.014; c.water[i] = Math.min(1, c.water[i] + 0.08); }
       else if (mother === -1) {
@@ -497,19 +513,23 @@ export function campTick(ctx: SimContext): void {
     }
     if (bx < 0) continue;
     if (crowded) {
-      const ns = foundCamp(ctx, bx, by);
-      if (ns < 0) continue;
       // families stay together: people follow their mother, partners follow each other
+      const leaving: number[] = [];
       for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN && campOf(ctx, i) === s) {
         const p = partnerOf(ctx, i), key = h.kin[i * 6] || (p >= 0 ? Math.min(c.id[i], c.id[p]) : c.id[i]);
-        if (Math.imul(key, 2654435761) >>> 31) { h.campSlot[i] = ns; h.campId[i] = k.id[ns]; k.residents[ns]++; k.residents[s]--; }
+        if (Math.imul(key, 2654435761) >>> 31) leaving.push(i);
       }
+      if (leaving.length < 5 || leaving.length > n - 5) continue;
+      const ns = foundCamp(ctx, bx, by);
+      if (ns < 0) continue;
+      for (const i of leaving) { h.campSlot[i] = ns; h.campId[i] = k.id[ns]; }
+      k.residents[ns] = leaving.length; k.residents[s] -= leaving.length;
       k.store[ns] = k.store[s] / 2; k.store[s] /= 2; k.settledAt[s] = ctx.tick;
-      ctx.events.push(ctx.tick, EventKind.CampFounded, HUMAN, k.id[ns], k.residents[ns], bx, by, 9);
+      ctx.events.push(ctx.tick, EventKind.CampFounded, HUMAN, k.id[ns], leaving.length, bx, by, 9);
     } else if (best > here * 1.6 + 5) {
       // leave the old shelters standing as a ruin, and move
       const ox = k.x[s], oy = k.y[s], oh = k.hut[s];
-      k.x[s] = bx; k.y[s] = by; k.hut[s] = 0; k.garden[s] = 0; k.settledAt[s] = ctx.tick;
+      k.x[s] = bx; k.y[s] = by; k.hut[s] = 0; k.garden[s] = 0; k.settledAt[s] = ctx.tick; findWaterhole(ctx, s);
       if (oh > 0.3) { const ruin = foundCamp(ctx, ox, oy); if (ruin >= 0) k.hut[ruin] = oh; }
       for (let i = 0; i < c.high; i++) if (c.alive[i] && c.species[i] === HUMAN && campOf(ctx, i) === s) c.nextDecide[i] = ctx.tick;
       ctx.events.push(ctx.tick, EventKind.CampMoved, HUMAN, k.id[s], n, bx, by, 8);

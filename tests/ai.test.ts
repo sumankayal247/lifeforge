@@ -90,3 +90,11 @@ test('young animals notice a predator much later than adults (naive, small sense
   expect(decide(adult, ctx)).toBe(Action.Flee); // lion ~6.7 cells away: inside an adult's alert range
   expect(decide(young, ctx)).not.toBe(Action.Flee);
 });
+
+import { waterNear } from '../src/sim/behaviors';
+test('an animal on the bank of a one-cell-wide river can drink from it', () => {
+  const ctx = arena();
+  for (let y = 0; y < 48; y++) ctx.world.water[y * 48 + 20] = 1;
+  for (const x of [21.05, 21.1, 21.5, 19.95, 19.4]) expect(waterNear(ctx, x, 24.5, 1.6), `x=${x}`).toBe(true);
+  expect(waterNear(ctx, 26, 24.5, 1.6)).toBe(false);
+});

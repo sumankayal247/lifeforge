@@ -12,8 +12,16 @@ function waterAt(ctx: SimContext, x: number, y: number): boolean {
   const w = ctx.world; if (x < 0 || y < 0 || x >= w.w || y >= w.h) return true;
   return w.water[w.idx(Math.floor(x), Math.floor(y))] > 0.5;
 }
+/** Is any water cell within `r` of (x,y)? Checks every cell in range, so a one-cell river is never stepped over. */
 export function waterNear(ctx: SimContext, x: number, y: number, r: number): boolean {
-  return waterAt(ctx, x + r, y) || waterAt(ctx, x - r, y) || waterAt(ctx, x, y + r) || waterAt(ctx, x, y - r) || waterAt(ctx, x, y);
+  const w = ctx.world;
+  const x0 = Math.max(0, Math.floor(x - r)), x1 = Math.min(w.w - 1, Math.floor(x + r)), y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(w.h - 1, Math.floor(y + r));
+  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+    if (w.water[w.idx(cx, cy)] <= 0.5) continue;
+    const dx = Math.max(cx - x, 0, x - (cx + 1)), dy = Math.max(cy - y, 0, y - (cy + 1));
+    if (dx * dx + dy * dy <= r * r) return true;
+  }
+  return false;
 }
 /** Step toward (or away from) a point. Creatures cannot enter water; they slide along shores. */
 export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: number, away = false): void {

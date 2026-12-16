@@ -120,3 +120,29 @@ test('a world with people is deterministic and survives save/load exactly', () =
   a.step(400); c.step(400);
   expect(c.stateHash()).toBe(a.stateHash());
 }, 120000);
+
+test('a thirsty person heads for the camp waterhole even when no water is in sight', () => {
+  const ctx = arena(); const k = foundCamp(ctx, 12, 30); const p = person(ctx, k, 30, 1, 140, 30);
+  ctx.c.water[p] = 0.3;
+  expect(decideHuman(ctx, p)).toBe(Action.Drink);
+  expect(ctx.c.tx[p]).toBeLessThan(6);
+});
+test('a nursing infant gets water from milk even when it is not hungry', async () => {
+  const { stepHuman } = await import('../src/sim/humans');
+  const ctx = arena(); const k = foundCamp(ctx, 60, 60);
+  const mum = person(ctx, k, 25, 0, 60, 60), baby = person(ctx, k, 0.5, 0, 60, 60);
+  ctx.humans.kin[baby * 6] = ctx.c.id[mum]; ctx.c.energy[baby] = 0.95; ctx.c.water[baby] = 0.3; ctx.rng.next = () => 0.999999;
+  for (let t = 0; t < 40; t++) { ctx.tick++; ctx.hash.rebuild(ctx.c); ctx.c.nextDecide[baby] = 1e9; ctx.c.action[baby] = Action.Rest; stepHuman(ctx, baby); }
+  expect(ctx.c.water[baby]).toBeGreaterThan(0.5);
+});
+
+test('a camp split that would move nobody founds nothing and records nothing', () => {
+  const ctx = arena(256); const k = foundCamp(ctx, 15, 30);
+  const mum = person(ctx, -1, 60, 0, 200, 200); ctx.c.kill(mum, 0);
+  for (let n = 0; n < 45; n++) { const p = person(ctx, k, 30, n & 1, 15, 30); ctx.humans.kin[p * 6] = 2; } // all one family: same key
+  ctx.camps.store[k] = 500;
+  for (let n = 0; n < 6; n++) { ctx.tick += 800; campTick(ctx); }
+  const founded = ctx.events.toArray().filter(e => e.kind === EventKind.CampFounded);
+  expect(founded.every(e => e.b > 0)).toBe(true);
+  expect(founded.length).toBeLessThanOrEqual(1);
+});
