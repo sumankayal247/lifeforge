@@ -80,7 +80,7 @@ export class Sim {
     const mix = (v: number) => { h = Math.imul(h ^ (v | 0), 16777619) >>> 0; };
     mix(ctx.tick); mix(c.count);
     for (let i = 0; i < c.high; i++) if (c.alive[i]) {
-      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]);
+      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]);
     }
     const p = ctx.world.plant; for (let i = 0; i < p.length; i += 7) mix(Math.round(p[i] * 10000));
     const hu = ctx.humans;

@@ -10,20 +10,30 @@ import { Action } from '../sim/actions';
 const SPRITE_CELLS = [2.1, 4.7, 5.1, 3.4, 4.0];
 /** below this many pixels of sprite box an animal is drawn as a dot: the detail would not be visible anyway */
 const MIN_SPRITE_PX = 30;
+/** ground covered by one full gait cycle, in cells, so the legs match the speed over the ground */
+const STRIDE_CELLS = [0.8, 1.6, 1.8, 1.2, 1.1];
+interface Look { x: number; y: number; face: number; phase: number; seen: number }
 
 export class Renderer {
   private g: CanvasRenderingContext2D; private terrain: TerrainCache | null = null; private atlas: SpriteAtlas;
   private worldW = 256; private worldH = 256; private prev = new Map<number, number>(); private prevData: Float32Array = new Float32Array(0); private prevCount = 0;
-  private lastSeasonBin = -1; plant?: Float32Array; fert?: Float32Array; selected = 0; maxSprites = 3000; frameMs = 0;
+  private lastSeasonBin = -1; private looks = new Map<number, Look>(); private frameNo = 0; private lastDraw = 0;
+  /** forget all motion history (new world or loaded save) */
+  reset(): void { this.looks.clear(); this.prev.clear(); this.cur = null; this.curCount = 0; this.prevCount = 0; } plant?: Float32Array; fert?: Float32Array; selected = 0; maxSprites = 3000; frameMs = 0;
   constructor(private canvas: HTMLCanvasElement) { this.g = canvas.getContext('2d')!; this.atlas = new SpriteAtlas(); this.atlas.prewarm(); }
   setWorld(w: number, h: number, elevation: Float32Array, water: Float32Array): void {
     this.worldW = w; this.worldH = h; this.terrain = new TerrainCache(w, h, elevation, water); this.lastSeasonBin = -1; this.terrain.bake(0.5);
   }
   setFields(plant: Float32Array, fert: Float32Array, season: number): void { this.plant = plant; this.fert = fert; this.terrain?.bake(season, plant, fert); this.lastSeasonBin = Math.floor(season * 24); }
   /** remember the previous snapshot so positions can be interpolated between 20 Hz updates */
-  pushSnapshot(snap: Snapshot): void {
+  pushSnapshot(snap: Snapshot, newTick: boolean): void {
     // copy into renderer-owned buffers so the worker's transferred buffer can be recycled immediately
-    const need = snap.count * SNAP_STRIDE; const swap = this.prevData;
+    const need = snap.count * SNAP_STRIDE;
+    if (!newTick && this.cur) { // same tick again (spawn, cull, or just a repeat): replace in place, keep the previous tick
+      if (this.cur.length < need) this.cur = new Float32Array(need * 2);
+      this.cur.set(snap.data.subarray(0, need)); this.curCount = snap.count; return;
+    }
+    const swap = this.prevData;
     this.prevData = this.cur ?? new Float32Array(0); this.prevCount = this.curCount;
     const buf = swap.length >= need ? swap : new Float32Array(Math.max(need, swap.length * 2, 1024));
     buf.set(snap.data.subarray(0, need)); this.cur = buf; this.curCount = snap.count;
@@ -49,7 +59,9 @@ export class Renderer {
     const data = this.cur ?? snap.data, n = this.cur ? this.curCount : snap.count; const vis = cam.visible(this.worldW, this.worldH);
     const margin = cam.zoom >= 6 ? 4 : 2, t = performance.now() / 1000;
     this.atlas.newFrame();
-    const near: { o: number; x: number; y: number; moving: boolean }[] = [];
+    const near: { o: number; x: number; y: number; look: Look; moving: boolean; speed: number }[] = [];
+    const nowMs = performance.now(), dt = Math.min(100, nowMs - this.lastDraw || 16); this.lastDraw = nowMs; this.frameNo++;
+    const follow = 1 - Math.exp(-dt / 140);
     let ring: { x: number; y: number; r: number } | null = null;
     for (let k = 0; k < n; k++) {
       const o = k * SNAP_STRIDE; const id = data[o]; let x = data[o + 1], y = data[o + 2], moving = false;
@@ -63,7 +75,18 @@ export class Renderer {
       const sp = data[o + 4], def = SPECIES[sp];
       const juvenile = data[o + 7] < def.adultAge / def.maxAge;
       const s = cam.worldToScreen(x, y);
-      if (SPRITE_CELLS[sp] * cam.zoom >= MIN_SPRITE_PX && (sp === HUMAN || near.length < this.maxSprites)) near.push({ o, x: s.x, y: s.y, moving });
+      if (SPRITE_CELLS[sp] * cam.zoom >= MIN_SPRITE_PX && (sp === HUMAN || near.length < this.maxSprites)) {
+        let L = this.looks.get(id);
+        if (!L) { L = { x, y, face: Math.cos(data[o + 3]) < 0 ? -1 : 1, phase: (id * 0.618) % 1, seen: 0 }; this.looks.set(id, L); }
+        let mx = (x - L.x) * follow, my = (y - L.y) * follow;
+        if (Math.abs(x - L.x) > 6 || Math.abs(y - L.y) > 6) { L.x = x; L.y = y; mx = my = 0; } else { L.x += mx; L.y += my; }
+        const step = Math.hypot(mx, my), speed = (step / dt) * 1000; // cells per second on screen
+        if (Math.abs(mx) > step * 0.3 && speed > 0.15) L.face = mx < 0 ? -1 : 1; // only turn round for real sideways travel
+        L.phase += Math.min(step / STRIDE_CELLS[sp], (dt / 1000) * 3.5);
+        L.seen = this.frameNo;
+        const p = cam.worldToScreen(L.x, L.y);
+        near.push({ o, x: p.x, y: p.y, look: L, moving: speed > 0.2 || (moving && speed > 0.08), speed });
+      }
       else if (sp === HUMAN) { // people stay easy to find from far away
         const r = Math.max(2.6, cam.zoom * 0.55); g.fillStyle = def.color; g.strokeStyle = '#fff'; g.lineWidth = 1;
         g.beginPath(); g.arc(s.x, s.y, r, 0, 7); g.fill(); g.stroke();
@@ -82,11 +105,12 @@ export class Renderer {
       const anim: Anim = e.moving ? (act === Action.Flee || act === Action.Hunt ? 'run' : 'walk')
         : act === Action.Rest ? 'rest' : act === Action.Graze || act === Action.Drink || act === Action.Gather || act === Action.Build ? 'eat' : 'stand';
       const tool = sp !== HUMAN ? 0 : act === Action.Hunt ? 2 : raw & 128 && anim !== 'rest' ? 1 : 0;
-      const frames = FRAMES[anim], frame = Math.floor((t * RATE[anim] + id * 0.618) * frames) % frames;
+      const frames = FRAMES[anim], cycle = anim === 'walk' || anim === 'run' ? e.look.phase : t * RATE[anim] + id * 0.618;
+      const frame = Math.floor(cycle * frames) % frames;
       const size = SPRITE_CELLS[sp] * cam.zoom * (young ? 0.5 + 0.35 * ageShare : 1), k = size / BOX;
       const img = this.atlas.get(sp, (raw & 64) !== 0, young, anim, frame, tool, id);
       if (!img) { g.fillStyle = def.color; g.beginPath(); g.arc(e.x, e.y, Math.max(2, size * 0.08), 0, 7); g.fill(); continue; }
-      if (Math.cos(data[o + 3]) < 0) {
+      if (e.look.face < 0) {
         g.setTransform(-1, 0, 0, 1, e.x, e.y);
         g.drawImage(img, -MID * k, -GROUND * k, size, size);
         g.setTransform(1, 0, 0, 1, 0, 0);
@@ -94,6 +118,7 @@ export class Renderer {
       if (raw & 8) { g.strokeStyle = 'rgba(155,227,106,.85)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(e.x, e.y, size * 0.28, size * 0.08, 0, 0, 7); g.stroke(); }
       if (raw & 2) { g.fillStyle = '#e04646'; g.beginPath(); g.arc(e.x, e.y - size * 0.7, Math.max(1.5, size * 0.022), 0, 7); g.fill(); }
     }
+    if (this.frameNo % 90 === 0) for (const [id, L] of this.looks) if (this.frameNo - L.seen > 90) this.looks.delete(id);
     this.weather(snap, cam);
     this.frameMs = performance.now() - t0;
   }

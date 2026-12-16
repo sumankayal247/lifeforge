@@ -11,7 +11,7 @@ import { fbm } from './noise';
 import { Rng } from './rng';
 import { TICKS_PER_YEAR as Y, growthSeason } from './plants';
 import { inheritFrom, fertilityMult, senseMult } from './genetics';
-import { move, waterNear } from './behaviors';
+import { move, waterNear, separate, updateStamina } from './behaviors';
 import { die, metabolize, diseaseStep, cellOf, CAUSE_DISEASE, CAUSE_PREDATION } from './lifecycle';
 import { findWater, moistureScent } from './ai';
 import { FLAG_PREGNANT, FLAG_INFECTED } from './creatures';
@@ -363,6 +363,7 @@ export function actHuman(ctx: SimContext, i: number): void {
   const a = c.action[i] as Action;
   const slot = c.targetSlot[i] >= 0 ? c.resolve(c.targetSlot[i], c.targetId[i]) : -1;
   const d = Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]);
+  updateStamina(ctx, i, a === Action.Flee || (a === Action.Hunt && slot >= 0));
   switch (a) {
     case Action.Flee:
       if (slot >= 0) move(ctx, i, c.x[slot], c.y[slot], 1.35, true); else c.nextDecide[i] = ctx.tick;
@@ -442,6 +443,7 @@ export function stepHuman(ctx: SimContext, i: number): void {
   const c = ctx.c;
   if (ctx.tick >= c.nextDecide[i]) decideHuman(ctx, i);
   actHuman(ctx, i);
+  if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   if (c.age[i] < 3 * Y) { // nursed and fed by the mother, or by the camp if she is gone
     if (c.age[i] < Y && ctx.rng.next() < INFANT_HAZARD) { die(ctx, i, CAUSE_DISEASE); return; }
     if (c.energy[i] < 0.8 || c.water[i] < 0.8) {
