@@ -8,6 +8,10 @@ import { die, tryMate, CAUSE_PREDATION } from './lifecycle';
 import { detectionRange } from './ai';
 import { FLAG_HURT } from './creatures';
 import { escapePoint } from './social';
+import { bodyOf } from './bodies';
+import { RUSH } from './ai';
+/** energy a predator takes in per hour at a carcass: a fox bolts a rabbit, a lion feeds for much of a day */
+const FEED_RATE = [0, 0, 0.055, 0.12, 0];
 
 function waterAt(ctx: SimContext, x: number, y: number): boolean {
   const w = ctx.world; if (x < 0 || y < 0 || x >= w.w || y >= w.h) return true;
@@ -64,7 +68,6 @@ function attack(ctx: SimContext, i: number, prey: number): void {
   const p = attackChance(ctx, i, prey);
   c.energy[i] -= 0.012; ctx.stats.attacks++;
   if (ctx.rng.next() < p) { ctx.stats.kills++;
-    c.energy[i] = Math.min(1, c.energy[i] + 0.12 + ps.mass * 1.8); c.health[i] = Math.min(1, c.health[i] + 0.02);
     ctx.mem.remember(i, MEM_FOOD, c.x[prey], c.y[prey], 0.9);
     die(ctx, prey, CAUSE_PREDATION);
   } else { c.nextDecide[prey] = ctx.tick; c.health[prey] = Math.max(0.05, c.health[prey] - 0.04 * (pd.mass / (ps.mass + 0.1))); }
@@ -139,15 +142,31 @@ export function act(ctx: SimContext, i: number): void {
       if (slot < 0 || c.action[slot] === Action.Hunt) c.nextDecide[i] = ctx.tick;
       break;
     }
+    case Action.Stalk: {
+      if (slot < 0) { c.nextDecide[i] = ctx.tick; c.vx[i] = 0; c.vy[i] = 0; break; }
+      const dist = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]), prey = c.action[slot];
+      if (prey === Action.Flee) { c.action[i] = Action.Rest; c.targetSlot[i] = -1; c.targetId[i] = 0; c.nextDecide[i] = ctx.tick + 6; c.vx[i] = 0; c.vy[i] = 0; break; } // blown: let it go
+      if (dist <= RUSH[c.species[i]]) { c.action[i] = Action.Hunt; move(ctx, i, c.x[slot], c.y[slot], 1.0); break; }
+      if (prey === Action.Watch) { c.vx[i] = 0; c.vy[i] = 0; break; } // it has its head up: do not move a muscle
+      move(ctx, i, c.x[slot], c.y[slot], 0.3);
+      break;
+    }
+    case Action.Feed: {
+      const b = bodyOf(ctx, c.bodySlot[i], c.bodyId[i]);
+      if (b < 0 || ctx.bodies.meat[b] <= 0.01 || c.energy[i] > 0.97) { c.nextDecide[i] = ctx.tick; c.vx[i] = 0; c.vy[i] = 0; break; }
+      if (Math.hypot(ctx.bodies.x[b] - c.x[i], ctx.bodies.y[b] - c.y[i]) > 1.2) { move(ctx, i, ctx.bodies.x[b], ctx.bodies.y[b], 0.7); break; }
+      c.vx[i] = 0; c.vy[i] = 0;
+      const take = Math.min(ctx.bodies.meat[b], FEED_RATE[c.species[i]], 1 - c.energy[i]);
+      ctx.bodies.meat[b] -= take; c.energy[i] += take;
+      break;
+    }
     case Action.Hunt: {
       if (slot >= 0) {
         if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) < 1.1) { attack(ctx, i, slot); c.vx[i] = 0; c.vy[i] = 0; }
         else if (Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]) > detectionRange(ctx, i, slot) * 1.5) c.nextDecide[i] = ctx.tick;
         else move(ctx, i, c.x[slot], c.y[slot], 1.0);
       } else {
-        const cell = w.idx(Math.floor(c.x[i]), Math.floor(c.y[i]));
-        if (w.carcass[cell] > 0.02) { const take = Math.min(w.carcass[cell], 0.05); w.carcass[cell] -= take; c.energy[i] = Math.min(1, c.energy[i] + take * 1.5); c.vx[i] = 0; c.vy[i] = 0; }
-        else if (Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 0.8) move(ctx, i, c.tx[i], c.ty[i], 0.7);
+        if (Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) > 0.8) move(ctx, i, c.tx[i], c.ty[i], 0.7);
         else { ctx.mem.forget(i, MEM_FOOD, c.x[i], c.y[i]); c.nextDecide[i] = ctx.tick; } // nothing here: give up this spot and go looking elsewhere
       }
       break;

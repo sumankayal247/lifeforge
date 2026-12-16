@@ -37,8 +37,8 @@ test('a lion in sense range makes a fed rabbit flee instead of graze', () => {
 });
 test('a bold lion hunts at lower hunger than a timid one (same inputs)', () => {
   const mk = (bold: number) => { const ctx = arena(); const l = put(ctx, LION, 24, 24, { energy: 0.55, genes: { [Gene.Boldness]: bold } }); put(ctx, DEER, 29, 24); rebuild(ctx); return decide(l, ctx); };
-  expect(mk(255)).toBe(Action.Hunt);
-  expect(mk(0)).not.toBe(Action.Hunt);
+  expect([Action.Hunt, Action.Stalk]).toContain(mk(255));
+  expect([Action.Hunt, Action.Stalk]).not.toContain(mk(0));
 });
 test('a full lion ignores prey in range', () => {
   const ctx = arena(); const l = put(ctx, LION, 24, 24, { energy: 0.97 }); put(ctx, DEER, 28, 24); rebuild(ctx);

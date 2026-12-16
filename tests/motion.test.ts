@@ -42,9 +42,9 @@ test('an exhausted animal is much slower than a fresh one', () => {
 test('a spent predator breaks off the hunt', () => {
   const ctx = arena(); const l = put(ctx, LION, 48, 48); put(ctx, DEER, 53, 48);
   ctx.c.energy[l] = 0.2; ctx.hash.rebuild(ctx.c);
-  expect(decide(l, ctx)).toBe(Action.Hunt);
+  expect([Action.Hunt, Action.Stalk]).toContain(decide(l, ctx));
   ctx.c.stamina[l] = 0.05;
-  expect(decide(l, ctx)).not.toBe(Action.Hunt);
+  expect([Action.Hunt, Action.Stalk]).not.toContain(decide(l, ctx));
 });
 test('animals standing on the same spot move apart, without their velocity changing', () => {
   const ctx = arena(); const a = put(ctx, DEER, 48, 48), b = put(ctx, DEER, 48.05, 48);
@@ -76,8 +76,23 @@ test('stamina and pauses survive save and load exactly', () => {
   a.step(300); b.step(300); expect(b.stateHash()).toBe(a.stateHash());
 }, 60000);
 
-test('the default speed is slow enough to watch: a day takes about 12 seconds', () => {
-  expect(24 / SPEEDS[0].tps).toBeCloseTo(12, 0);
+test('the default speed is one day every five real minutes', () => {
+  expect(24 / SPEEDS[0].tps).toBeCloseTo(300, 5);
+  expect(SPEEDS.slice(0, 6).map(v => Math.round(v.tps / SPEEDS[0].tps))).toEqual([1, 2, 4, 8, 16, 32]);
+});
+test('at five minutes a day, movement is spread over the whole 12.5 s between ticks', () => {
+  const c = new TickClock(); c.setRate(SPEEDS[0].tps);
+  c.onSnapshot(1, 1000);
+  expect(c.alpha(1000 + 6250)).toBeCloseTo(0.5, 1);
+  c.onSnapshot(2, 13500);
+  expect(c.alpha(13500 + 3125)).toBeCloseTo(0.25, 1);
+});
+test('switching from slow to fast does not leave animals gliding at the old pace', () => {
+  const c = new TickClock(); c.setRate(SPEEDS[0].tps);
+  c.onSnapshot(1, 1000); c.onSnapshot(2, 13500);
+  c.setRate(2);
+  c.onSnapshot(3, 14000);
+  expect(c.alpha(14000 + 600)).toBe(1);
 });
 test('interpolation advances across the real gap between ticks, and repeated snapshots of one tick do not reset it', () => {
   const c = new TickClock();

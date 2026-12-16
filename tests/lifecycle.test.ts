@@ -29,7 +29,7 @@ test('death returns mass-derived nutrients to its cell and leaves a carcass', ()
   const before = ctx.world.nutrients[cell], want = deathNutrients(ctx, r);
   die(ctx, r, CAUSE_PREDATION);
   expect(Math.abs(ctx.world.nutrients[cell] - before - want) / want).toBeLessThan(0.01);
-  expect(ctx.world.carcass[cell]).toBeGreaterThan(0); expect(ctx.world.danger[cell]).toBeGreaterThan(0);
+  expect(ctx.bodies.id.some(v => v > 0)).toBe(true); expect(ctx.world.danger[cell]).toBeGreaterThan(0);
 });
 test('a mating pair gives 1..litter offspring after gestation; children are juveniles; kin do not mate', () => {
   const ctx = arena(); ctx.tick = 1440; const f = sp(ctx, RABBIT, 10, 10), m = sp(ctx, RABBIT, 10.5, 10); // midsummer: inside the breeding window

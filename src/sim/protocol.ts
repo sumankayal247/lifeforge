@@ -16,6 +16,7 @@ export interface Snapshot {
   tick: number; achievedSpeed: number;
   /** per creature: id, x, y, heading, species, action, flags, ageFraction */ data: Float32Array;
   /** per camp or ruin: x, y, shelter level, residents, has garden */ camps: number[];
+  /** per body: x, y, species, share of meat left, age in ticks, buried */ bodies: number[];
   count: number; populations: number[]; season: number; rain: number; dayFraction: number;
 }
 export const SNAP_STRIDE = 8;

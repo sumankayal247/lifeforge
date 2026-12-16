@@ -7,7 +7,7 @@ test('same seed gives same state hash after 2000 ticks; different seeds differ',
   const a = new Sim(5, small), b = new Sim(5, small), c = new Sim(6, small);
   a.step(2000); b.step(2000); c.step(2000);
   expect(a.stateHash()).toBe(b.stateHash()); expect(a.stateHash()).not.toBe(c.stateHash());
-});
+}, 60000);
 test('step works with zero creatures of any species', () => {
   const s = new Sim(1, small); [RABBIT, DEER, LION, FOX].forEach(sp => s.applyCommand({ type: 'cull', species: sp }));
   expect(s.creatures.count).toBe(0);

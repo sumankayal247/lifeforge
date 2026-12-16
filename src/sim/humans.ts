@@ -17,6 +17,7 @@ import { findWater, moistureScent } from './ai';
 import { FLAG_PREGNANT, FLAG_INFECTED } from './creatures';
 import { MEM_WATER } from './memory';
 import { raiseAlarm, takeAlarm } from './social';
+import { nearestBody, bodyOf } from './bodies';
 
 const G2 = GENE_COUNT * 2;
 export const CARRY_MAX = 0.6;
@@ -30,14 +31,14 @@ export const TRAIT_NAMES = ['curiosity', 'caution', 'generosity', 'industry', 's
 
 export enum Reason {
   Idle, Flee, Thirsty, EatPack, EatStore, GoEat, Mother, HaulFull, Court, Night, Hunt, Gather, Build, Explore, Starving,
-  Talk, Defend, Rescue,
+  Talk, Defend, Rescue, Butcher, Mourn,
 }
 export const REASONS = [
   'taking it easy', 'running from a lion', 'thirsty, going to water', 'hungry, eating what they carry', 'hungry, eating from the camp store',
   'hungry, walking home to eat', 'too young to be alone, staying by their mother', 'pack is full, carrying food home', 'looking for their partner',
   'settling down for the night', 'the camp needs meat, stalking prey', 'the camp needs food, gathering', 'working on the shelters',
   'curious, looking around', 'hungry and the store is empty, searching for food',
-  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family',
+  'sitting and talking', 'standing with the others against a lion', 'a lion is after one of their family', 'cutting up a kill to carry home', 'someone they love has died',
 ];
 
 export class Humans {
@@ -48,6 +49,8 @@ export class Humans {
   carry: Float32Array; skill: Float32Array;
   nurseSlot: Int32Array; nurseId: Uint32Array; nurseUntil: Uint32Array;
   traits: Uint8Array; reason: Uint8Array;
+  /** body of someone being mourned (slot + body id) and until when */
+  griefSlot: Int32Array; griefId: Uint32Array; griefUntil: Uint32Array;
   constructor(n: number) {
     this.owner = new Uint32Array(n); this.partnerSlot = new Int32Array(n); this.partnerId = new Uint32Array(n);
     this.kin = new Uint32Array(n * 6); this.sireKin = new Uint32Array(n * 2);
@@ -55,9 +58,10 @@ export class Humans {
     this.carry = new Float32Array(n); this.skill = new Float32Array(n);
     this.nurseSlot = new Int32Array(n); this.nurseId = new Uint32Array(n); this.nurseUntil = new Uint32Array(n);
     this.traits = new Uint8Array(n * 5); this.reason = new Uint8Array(n);
+    this.griefSlot = new Int32Array(n).fill(-1); this.griefId = new Uint32Array(n); this.griefUntil = new Uint32Array(n);
   }
 }
-export const HUMAN_FIELDS = ['owner', 'partnerSlot', 'partnerId', 'kin', 'sireKin', 'campSlot', 'campId', 'carry', 'skill', 'nurseSlot', 'nurseId', 'nurseUntil', 'traits', 'reason'] as const;
+export const HUMAN_FIELDS = ['owner', 'partnerSlot', 'partnerId', 'kin', 'sireKin', 'campSlot', 'campId', 'carry', 'skill', 'nurseSlot', 'nurseId', 'nurseUntil', 'traits', 'reason', 'griefSlot', 'griefId', 'griefUntil'] as const;
 
 export const MAX_CAMPS = 160;
 export class Camps {
@@ -127,6 +131,7 @@ export function spawnHuman(ctx: SimContext, x: number, y: number, age: number, s
   h.campSlot[i] = camp; h.campId[i] = camp >= 0 ? ctx.camps.id[camp] : 0;
   h.carry[i] = 0; h.skill[i] = Math.min(1, age / Y / 35);
   h.nurseSlot[i] = -1; h.nurseId[i] = 0; h.nurseUntil[i] = 0; h.reason[i] = 0;
+  h.griefSlot[i] = -1; h.griefId[i] = 0; h.griefUntil[i] = 0;
   for (let t = 0; t < 5; t++) h.traits[i * 5 + t] = Math.max(0, Math.min(255, Math.round(128 + ctx.rng.gauss() * 55)));
   if (camp >= 0) ctx.camps.residents[camp]++;
   return i;
@@ -312,6 +317,10 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     h.traits[i * 5 + Trait.Caution] = Math.min(255, t + 1); // frights make people more careful
     return go(Action.Flee, Reason.Flee, c.x[lion], c.y[lion], lion, 3);
   }
+  if (thirst < 0.6 && hunger < 0.6 && years >= 7) {
+    const body = grieving(ctx, i);
+    if (body >= 0) return go(Action.Mourn, Reason.Mourn, ctx.bodies.x[body], ctx.bodies.y[body], -1, 8);
+  }
   if (thirst > 0.35) {
     const hole = camp >= 0 && ctx.camps.wx[camp] >= 0 ? { x: ctx.camps.wx[camp], y: ctx.camps.wy[camp] } : null;
     const wt = findWater(ctx, i, sense * 1.5) ?? ctx.mem.recall(i, MEM_WATER) ?? hole ?? moistureScent(ctx, i, sense);
@@ -345,6 +354,11 @@ export function decideHuman(ctx: SimContext, i: number): Action {
 
   const people = camp >= 0 ? Math.max(1, ctx.camps.residents[camp]) : 1;
   const perHead = camp >= 0 ? ctx.camps.store[camp] / people : 0;
+  if (perHead < 6 && years >= 14 && h.carry[i] < CARRY_MAX * 0.5) {
+    // a kill within a day's walk gets butchered and carried home before anything else
+    const b = nearestBody(ctx, c.x[i], c.y[i], 45, k => (ctx.bodies.species[k] === DEER || ctx.bodies.species[k] === RABBIT) && ctx.bodies.meat[k] > 0.1 && ctx.bodies.age[k] < 120 && canWalkTo(ctx, i, ctx.bodies.x[k], ctx.bodies.y[k]));
+    if (b >= 0) { c.bodySlot[i] = b; c.bodyId[i] = ctx.bodies.id[b]; return go(Action.Butcher, Reason.Butcher, ctx.bodies.x[b], ctx.bodies.y[b], -1, 10); }
+  }
   if (perHead < 4 || hunger > 0.4) {
     if (years >= 15 && (c.sex[i] === 1 || h.traits[i * 5 + Trait.Curiosity] > 215) && perHead < 2.5) {
       const prey = findNear(ctx, i, sense * 1.6, j => c.species[j] === DEER || c.species[j] === RABBIT);
@@ -364,15 +378,35 @@ export function decideHuman(ctx: SimContext, i: number): Action {
 }
 
 function kill(ctx: SimContext, i: number, prey: number): void {
-  const c = ctx.c, h = ctx.humans, camp = campOf(ctx, i);
-  const meat = c.species[prey] === DEER ? (c.age[prey] < SPECIES[DEER].adultAge ? 1.6 : 4) : 0.18;
-  die(ctx, prey, CAUSE_PREDATION);
-  ctx.world.carcass[cellOf(ctx, i)] *= 0.2; // butchered and carried off
-  const take = Math.min(meat, CARRY_MAX - h.carry[i]);
-  h.carry[i] += Math.max(0, take);
-  // the rest of a big animal is shared: the camp comes out to help carry it
-  if (camp >= 0 && Math.hypot(ctx.camps.x[camp] - c.x[i], ctx.camps.y[camp] - c.y[i]) < 70) ctx.camps.store[camp] += Math.max(0, meat - Math.max(0, take));
-  h.skill[i] = Math.min(1, h.skill[i] + 0.02);
+  die(ctx, prey, CAUSE_PREDATION); // the animal lies where it fell; the meat still has to be carried home
+  ctx.humans.skill[i] = Math.min(1, ctx.humans.skill[i] + 0.02);
+}
+
+/** The body of a partner or close relative who died recently and not too far away, or -1. */
+function grieving(ctx: SimContext, i: number): number {
+  const h = ctx.humans, b = bodyOf(ctx, h.griefSlot[i], h.griefId[i]);
+  return b >= 0 && ctx.tick < h.griefUntil[i] && canWalkTo(ctx, i, ctx.bodies.x[b], ctx.bodies.y[b]) ? b : -1;
+}
+/** No water in the way on a straight walk. */
+function canWalkTo(ctx: SimContext, i: number, x: number, y: number): boolean {
+  const c = ctx.c, w = ctx.world, steps = Math.ceil(Math.hypot(x - c.x[i], y - c.y[i]));
+  for (let s = 1; s < steps; s++) {
+    const px = Math.floor(c.x[i] + ((x - c.x[i]) * s) / steps), py = Math.floor(c.y[i] + ((y - c.y[i]) * s) / steps);
+    if (w.water[w.idx(px, py)] > 0.5) return false;
+  }
+  return true;
+}
+/** Tell the living that someone has died: partner, parents, children and siblings within reach will mourn. */
+export function mournFor(ctx: SimContext, dead: number, body: number): void {
+  const c = ctx.c, h = ctx.humans, id = c.id[dead];
+  for (let j = 0; j < c.high; j++) {
+    if (j === dead || !c.alive[j] || c.species[j] !== HUMAN || c.age[j] < 7 * Y) continue;
+    const mine = h.kin[dead * 6], theirs = h.kin[j * 6];
+    const close = h.partnerId[j] === id || h.kin[j * 6] === id || h.kin[j * 6 + 1] === id || h.kin[dead * 6] === c.id[j] || h.kin[dead * 6 + 1] === c.id[j] || (mine !== 0 && mine === theirs);
+    if (!close || Math.abs(c.x[j] - c.x[dead]) + Math.abs(c.y[j] - c.y[dead]) > 140) continue;
+    h.griefSlot[j] = body; h.griefId[j] = ctx.bodies.id[body]; h.griefUntil[j] = ctx.tick + 72;
+    c.nextDecide[j] = ctx.tick;
+  }
 }
 
 export function actHuman(ctx: SimContext, i: number): void {
@@ -456,6 +490,25 @@ export function actHuman(ctx: SimContext, i: number): void {
       const dist = Math.hypot(c.x[slot] - c.x[i], c.y[slot] - c.y[i]);
       if (dist < 1.5) { conceive(ctx, i, slot); c.vx[i] = c.vy[i] = 0; c.action[i] = Action.Rest; c.nextDecide[i] = ctx.tick + 12; }
       else move(ctx, i, c.x[slot], c.y[slot], 0.8);
+      break;
+    }
+    case Action.Butcher: {
+      const b = bodyOf(ctx, c.bodySlot[i], c.bodyId[i]);
+      if (b < 0 || ctx.bodies.meat[b] <= 0.02 || h.carry[i] >= CARRY_MAX * 0.95) { c.nextDecide[i] = ctx.tick; c.vx[i] = c.vy[i] = 0; break; }
+      if (Math.hypot(ctx.bodies.x[b] - c.x[i], ctx.bodies.y[b] - c.y[i]) > 1.3) { move(ctx, i, ctx.bodies.x[b], ctx.bodies.y[b], 0.9); break; }
+      c.vx[i] = c.vy[i] = 0;
+      const cut = Math.min(ctx.bodies.meat[b], 0.22, CARRY_MAX - h.carry[i]);
+      ctx.bodies.meat[b] -= cut; h.carry[i] += cut;
+      break;
+    }
+    case Action.Mourn: {
+      const b = bodyOf(ctx, h.griefSlot[i], h.griefId[i]);
+      if (b < 0) { c.nextDecide[i] = ctx.tick; c.vx[i] = c.vy[i] = 0; break; }
+      if (Math.hypot(ctx.bodies.x[b] - c.x[i], ctx.bodies.y[b] - c.y[i]) > 1.8) { move(ctx, i, ctx.bodies.x[b], ctx.bodies.y[b], 0.6); break; }
+      c.vx[i] = c.vy[i] = 0;
+      // sit with them; after some hours of company the grave is dug (forager burials are usually same-day: Woodburn 1982)
+      if (!ctx.bodies.buried[b] && h.griefUntil[i] - ctx.tick < 62) ctx.bodies.buried[b] = 1;
+      if (ctx.bodies.buried[b] && h.griefUntil[i] - ctx.tick < 48) { h.griefUntil[i] = 0; c.nextDecide[i] = ctx.tick; }
       break;
     }
     case Action.Rest:
