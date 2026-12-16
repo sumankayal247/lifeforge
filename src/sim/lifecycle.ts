@@ -44,6 +44,13 @@ export function metabolize(ctx: SimContext, i: number): void {
   let burn = sp.burn * metabolicCost(c, i) * (0.55 + 0.7 * moving) * (adult ? 1 : 0.6);
   if (c.action[i] === Action.Hunt) burn *= 1.3;
   if (c.gest[i] > 0) burn *= 1.35;
+  const phase = seasonPhase(ctx.tick);
+  if (c.species[i] !== HUMAN && c.species[i] !== 2) {
+    // winter costs more, most of all for the young and the old; autumn surplus is laid down as fat and burned when food fails
+    if (phase < 0.15 || phase > 0.92) burn *= !adult || c.age[i] > sp.maxAge * 0.75 ? 1.4 : 1.15;
+    if (phase > 0.6 && phase < 0.9 && c.energy[i] > 0.6) c.fat[i] = Math.min(1, c.fat[i] + 0.0016);
+    if (c.energy[i] < 0.25 && c.fat[i] > 0) { const use = Math.min(c.fat[i], burn); c.fat[i] -= use * 0.6; c.energy[i] += use; }
+  }
   c.energy[i] -= burn;
   if (sp.smallFood > 0) { const cover = Math.min(1, ctx.world.plant[cellOf(ctx, i)] / 0.3); c.energy[i] = Math.min(1, c.energy[i] + sp.smallFood * (0.4 + 0.6 * cover)); } // omnivory: rodents, insects, fruit
   const temp = ctx.world.temperature[cellOf(ctx, i)] + 0.22 * ctx.warm - 0.11; // seasonal offset computed once per tick

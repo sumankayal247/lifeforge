@@ -22,13 +22,21 @@ export function waterNear(ctx: SimContext, x: number, y: number, r: number): boo
   const w = ctx.world;
   const x0 = Math.max(0, Math.floor(x - r)), x1 = Math.min(w.w - 1, Math.floor(x + r)), y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(w.h - 1, Math.floor(y + r));
   for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
-    if (w.water[w.idx(cx, cy)] <= 0.5) continue;
+    if (w.water[w.idx(cx, cy)] <= 0.5 || w.salt[w.idx(cx, cy)]) continue;
     const dx = Math.max(cx - x, 0, x - (cx + 1)), dy = Math.max(cy - y, 0, y - (cy + 1));
     if (dx * dx + dy * dy <= r * r) return true;
   }
   return false;
 }
-/** Step toward (or away from) a point. Creatures cannot enter water; they slide along shores. */
+/** Deer, lions and people will wade fresh water if there is dry ground within a couple of cells beyond it. */
+function canWade(ctx: SimContext, sp: number, x: number, y: number, ux: number, uy: number): boolean {
+  if (sp === 0 || sp === 3) return false;
+  const w = ctx.world, px = Math.floor(x), py = Math.floor(y);
+  if (!w.inBounds(px, py) || w.salt[w.idx(px, py)]) return false;
+  for (let k = 1; k <= 3; k++) if (!waterAt(ctx, x + ux * k, y + uy * k)) return true;
+  return false;
+}
+/** Step toward (or away from) a point. Water stops most animals; they slide along shores. */
 export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: number, away = false): void {
   const c = ctx.c, w = ctx.world, sp = SPECIES[c.species[i]];
   let dx = tx - c.x[i], dy = ty - c.y[i]; if (away) { dx = -dx; dy = -dy; }
@@ -42,7 +50,7 @@ export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: n
   let nx = c.x[i], ny = c.y[i]; const sub = Math.max(1, Math.ceil(step / 0.8)), each = step / sub;
   for (let k = 0; k < sub; k++) {
     let px = w.clampX(nx + ux * each), py = w.clampY(ny + uy * each);
-    if (waterAt(ctx, px, py)) {
+    if (waterAt(ctx, px, py) && !canWade(ctx, c.species[i], px, py, ux, uy)) {
       if (!waterAt(ctx, px, ny)) py = ny; else if (!waterAt(ctx, nx, py)) px = nx; else { c.heading[i] += 1.2 + ctx.rng.next(); break; }
     }
     nx = px; ny = py;

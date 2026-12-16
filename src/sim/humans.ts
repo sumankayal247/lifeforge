@@ -18,6 +18,7 @@ import { FLAG_PREGNANT, FLAG_INFECTED } from './creatures';
 import { MEM_WATER } from './memory';
 import { raiseAlarm, takeAlarm } from './social';
 import { nearestBody, bodyOf } from './bodies';
+import { vision } from './environment';
 
 const G2 = GENE_COUNT * 2;
 export const CARRY_MAX = 0.6;
@@ -90,8 +91,8 @@ export function initForage(world: World, seed: number): void {
   }
 }
 /** Regrowth toward a seasonal ceiling. Seeds dropped around camps (midden) raise the ceiling: that is where gardens come from. */
-export function growForage(world: World, tick: number, dt: number): void {
-  const season = growthSeason(tick), decay = Math.exp(-dt / (4 * Y));
+export function growForage(world: World, tick: number, dt: number, wet = 0.6): void {
+  const season = growthSeason(tick) * (0.55 + 0.75 * wet), decay = Math.exp(-dt / (4 * Y));
   for (let i = 0; i < world.forage.length; i++) {
     if (world.water[i] > 0.5) continue;
     const m = world.midden[i];
@@ -119,7 +120,7 @@ function findWaterhole(ctx: SimContext, s: number): void {
   for (let r = 0; r < Math.max(w.w, w.h) && r * r <= best; r++) {
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx += (Math.abs(dy) === r ? 1 : 2 * r) || 1) {
       const x = cx + dx, y = cy + dy, d = dx * dx + dy * dy;
-      if (d < best && w.inBounds(x, y) && w.water[w.idx(x, y)] > 0.5) { best = d; k.wx[s] = x + 0.5; k.wy[s] = y + 0.5; }
+      if (d < best && w.inBounds(x, y) && w.water[w.idx(x, y)] > 0.5 && !w.salt[w.idx(x, y)]) { best = d; k.wx[s] = x + 0.5; k.wy[s] = y + 0.5; }
     }
   }
 }
@@ -349,6 +350,7 @@ export function decideHuman(ctx: SimContext, i: number): Action {
   const c = ctx.c, h = ctx.humans, camp = campOf(ctx, i);
   const years = c.age[i] / Y, hunger = 1 - c.energy[i], thirst = 1 - c.water[i];
   const sense = SPECIES[HUMAN].baseSense * senseMult(c, i) * (years < 12 ? 0.75 : 1);
+  const sight = vision(HUMAN, ctx.tick);
   const caution = h.traits[i * 5 + Trait.Caution] / 255, curiosity = h.traits[i * 5 + Trait.Curiosity] / 255, industry = h.traits[i * 5 + Trait.Industry] / 255;
   const cx = camp >= 0 ? ctx.camps.x[camp] : c.x[i], cy = camp >= 0 ? ctx.camps.y[camp] : c.y[i];
   const toCamp = Math.hypot(cx - c.x[i], cy - c.y[i]);
@@ -360,7 +362,7 @@ export function decideHuman(ctx: SimContext, i: number): Action {
     return a;
   };
 
-  const lion = findNear(ctx, i, sense * (0.6 + 0.7 * caution), j => c.species[j] === LION);
+  const lion = findNear(ctx, i, sense * (0.6 + 0.7 * caution) * sight, j => c.species[j] === LION);
   if (lion >= 0) {
     if (ctx.tick >= c.alarmCool[i]) raiseAlarm(ctx, i, c.x[lion], c.y[lion], 1); // shout
     const prey = c.action[lion] === Action.Hunt ? c.resolve(c.targetSlot[lion], c.targetId[lion]) : -1;
@@ -637,7 +639,7 @@ function siteValue(ctx: SimContext, x: number, y: number): number {
     const px = Math.floor(x + dx), py = Math.floor(y + dy);
     if (!w.inBounds(px, py)) continue;
     const j = w.idx(px, py);
-    if (w.water[j] > 0.5) { if (dx * dx + dy * dy < 200) water = true; } else food += w.forage[j];
+    if (w.water[j] > 0.5) { if (!w.salt[j] && dx * dx + dy * dy < 200) water = true; } else food += w.forage[j];
   }
   return water ? food : food * 0.15;
 }
