@@ -18,6 +18,8 @@ export class Creatures {
   /** pregnancy timer (ticks left), 0 = not pregnant */ gest: Float32Array;
   /** father's id for the pregnancy */ mate: Uint32Array;
   tx: Float32Array; ty: Float32Array;
+  /** 1 rested .. 0 spent */ stamina: Float32Array;
+  /** ticks left of standing still between moves */ pause: Uint8Array;
   targetSlot: Int32Array; targetId: Uint32Array;
   nextDecide: Uint32Array; cause: Uint8Array;
   /** committed dispersal trip lasts until this tick; 0 = none */ dispUntil: Uint32Array;
@@ -35,6 +37,7 @@ export class Creatures {
     this.energy = new Float32Array(n); this.water = new Float32Array(n); this.health = new Float32Array(n); this.age = new Float32Array(n);
     this.gest = new Float32Array(n); this.mate = new Uint32Array(n);
     this.tx = new Float32Array(n); this.ty = new Float32Array(n);
+    this.stamina = new Float32Array(n).fill(1); this.pause = new Uint8Array(n);
     this.targetSlot = new Int32Array(n).fill(-1); this.targetId = new Uint32Array(n);
     this.nextDecide = new Uint32Array(n); this.cause = new Uint8Array(n); this.dispUntil = new Uint32Array(n);
     this.genes = new Uint8Array(n * GENE_COUNT * 2); this.sire = new Uint8Array(n * GENE_COUNT * 2);
@@ -48,7 +51,7 @@ export class Creatures {
     this.id[i] = this.nextId++; this.parentIdA[i] = 0; this.parentIdB[i] = 0;
     this.x[i] = x; this.y[i] = y; this.vx[i] = 0; this.vy[i] = 0; this.heading[i] = 0;
     this.energy[i] = 0.8; this.water[i] = 0.8; this.health[i] = 1; this.age[i] = 0;
-    this.gest[i] = 0; this.mate[i] = 0; this.tx[i] = x; this.ty[i] = y;
+    this.gest[i] = 0; this.mate[i] = 0; this.stamina[i] = 1; this.pause[i] = 0; this.tx[i] = x; this.ty[i] = y;
     this.targetSlot[i] = -1; this.targetId[i] = 0; this.nextDecide[i] = 0; this.cause[i] = 0; this.dispUntil[i] = 0;
     this.genes.fill(127, i * GENE_COUNT * 2, (i + 1) * GENE_COUNT * 2);
     this.count++;

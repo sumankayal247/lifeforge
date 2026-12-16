@@ -8,15 +8,17 @@ import { renderInspector } from './ui/inspector';
 import { describe, when } from './ui/narrative';
 import { putSave, getSave, clearSave, backupSave } from './persist/idb';
 import { TICKS_PER_YEAR } from './sim/plants';
+import { TickClock, SPEEDS } from './render/clock';
+const clock = new TickClock();
 
 const canvas = document.getElementById('view') as HTMLCanvasElement, hud = document.getElementById('hud')!, graph = document.getElementById('graph') as HTMLCanvasElement;
 const inspectEl = document.getElementById('inspect')!, feed = document.getElementById('feed')!;
 const cam = new Camera(window.innerWidth, window.innerHeight), renderer = new Renderer(canvas);
 const worker = new Worker(new URL('./sim/worker.ts', import.meta.url), { type: 'module' });
 const send = (m: FromMain, t: Transferable[] = []) => worker.postMessage(m, t);
-let snap: Snapshot | null = null, snapAt = performance.now(), worldW = 256, worldH = 256, speed = 1, paused = false, selected: CreatureInfo | null = null;
+let snap: Snapshot | null = null, worldW = 256, worldH = 256, speed = 0, paused = false, selected: CreatureInfo | null = null;
 let follow = false, director = false, directorUntil = 0, history: Sample[] = [], events: SimEvent[] = [], seed = 1, message = '', lastSaveAt = performance.now(), fps = 0;
-const SPEEDS = [1, 4, 16, 64, 256];
+
 
 function resize() { const d = Math.min(2, window.devicePixelRatio || 1); canvas.width = Math.floor(window.innerWidth * d); canvas.height = Math.floor(window.innerHeight * d); cam.resize(canvas.width, canvas.height); }
 window.addEventListener('resize', resize); resize();
@@ -24,8 +26,8 @@ window.addEventListener('resize', resize); resize();
 function startWorld(s: number) { seed = s; selected = null; renderer.selected = 0; send({ type: 'start', seed: s, w: 256, h: 256, capacity: 20000 }); }
 worker.onmessage = (e: MessageEvent<ToMain>) => {
   const m = e.data;
-  if (m.type === 'init') { booting = false; worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
-  else if (m.type === 'snap') { snap = m.snap; snapAt = performance.now(); renderer.pushSnapshot(m.snap); send({ type: 'recycle', buffer: m.snap.data }, [m.snap.data.buffer]); }
+  if (m.type === 'init') { booting = false; clock.reset(); renderer.reset(); send({ type: 'speed', value: SPEEDS[speed].tps }); worldW = m.w; worldH = m.h; renderer.setWorld(m.w, m.h, m.elevation, m.water); cam.minZoom = 0.5; cam.fit(m.w, m.h); seed = m.seed; }
+  else if (m.type === 'snap') { snap = m.snap; renderer.pushSnapshot(m.snap, clock.onSnapshot(m.snap.tick, performance.now())); send({ type: 'recycle', buffer: m.snap.data }, [m.snap.data.buffer]); }
   else if (m.type === 'fields') renderer.setFields(m.plant, m.fertility, snap?.season ?? 0.5);
   else if (m.type === 'picked') { if (meeting && m.info?.id !== meeting) return; meeting = 0; selected = m.info; renderer.selected = m.info?.id ?? 0; renderInspector(inspectEl, selected); }
   else if (m.type === 'events') { events = m.events; history = m.history; drawGraph(graph, history); renderFeed(); }
@@ -51,7 +53,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); const d = canvas.wid
 window.addEventListener('keydown', e => {
   if ((e.target as HTMLElement).tagName === 'INPUT') return;
   if (e.key === ' ') { paused = !paused; send({ type: 'pause', value: paused }); e.preventDefault(); }
-  else if (e.key >= '1' && e.key <= '5') { speed = SPEEDS[Number(e.key) - 1]; send({ type: 'speed', value: speed }); }
+  else if (e.key >= '1' && e.key <= '5') { speed = Number(e.key) - 1; send({ type: 'speed', value: SPEEDS[speed].tps }); }
   else if (e.key === 'f' || e.key === 'F') follow = !follow && !!selected;
   else if (e.key === 'c' || e.key === 'C') { director = !director; directorUntil = 0; }
   else if (e.key === '.') send({ type: 'step' });
@@ -61,8 +63,8 @@ window.addEventListener('keydown', e => {
 hud.innerHTML = `<div id="h-top"></div><div id="h-stats"></div><div id="h-btns"><button id="b-pause">Pause</button> <button id="b-slow">−</button> <button id="b-fast">+</button> <button id="b-save">Export</button> <label class="b"><input id="f-imp" type="file" style="display:none" accept=".lfrg">Import</label> <button id="b-new">New world</button> <button id="b-meet">Meet someone</button></div><span style="opacity:.65;font-size:11px">drag pan · wheel zoom · click inspect · F follow · C director · space pause · 1-5 speed · . step</span><div id="h-msg" style="color:#f99"></div>`;
 const q = (id: string) => document.getElementById(id)!;
 q('b-pause').addEventListener('click', () => { paused = !paused; send({ type: 'pause', value: paused }); });
-q('b-slow').addEventListener('click', () => { speed = SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)]; send({ type: 'speed', value: speed }); });
-q('b-fast').addEventListener('click', () => { speed = SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + 1)]; send({ type: 'speed', value: speed }); });
+q('b-slow').addEventListener('click', () => { speed = Math.max(0, speed - 1); send({ type: 'speed', value: SPEEDS[speed].tps }); });
+q('b-fast').addEventListener('click', () => { speed = Math.min(SPEEDS.length - 1, speed + 1); send({ type: 'speed', value: SPEEDS[speed].tps }); });
 q('b-save').addEventListener('click', () => { pendingExport = true; send({ type: 'save' }); });
 q('b-new').addEventListener('click', () => { clearSave().finally(() => startWorld(Math.floor(Math.random() * 1e6) + 1)); });
 q('f-imp').addEventListener('change', async ev => { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) { const data = await f.arrayBuffer(); send({ type: 'load', data }, [data]); (ev.target as HTMLInputElement).value = ''; } });
@@ -78,7 +80,7 @@ let lastTop = '', lastStats = '', lastMsg = '';
 function updateHud() {
   const s = snap; const top = `<b>LIFEFORGE</b> ${s ? when(s.tick) : ''} · day ${s ? Math.floor((s.tick % TICKS_PER_YEAR) / 24) + 1 : '-'}`;
   const pops = s ? s.populations.map((p, i) => `<span style="color:${SPECIES[i].color}">${SPECIES[i].name} ${p}</span>`).join(' · ') : 'starting…';
-  const stats = `${pops}<br>speed ${speed}x ${s ? `(achieved ${s.achievedSpeed.toFixed(1)}x)` : ''} ${paused ? '· PAUSED' : ''} · ${fps.toFixed(0)} fps${director ? ' · director' : ''}${follow ? ' · following' : ''}`;
+  const stats = `${pops}<br><b>${SPEEDS[speed].label}</b> · ${SPEEDS[speed].hint}${s && !paused && s.achievedSpeed > 0 && s.achievedSpeed < SPEEDS[speed].tps * 0.8 ? ` (your computer is managing ${Math.round(s.achievedSpeed)} hours/s)` : ''} ${paused ? '· PAUSED' : ''} · ${fps.toFixed(0)} fps${director ? ' · director' : ''}${follow ? ' · following' : ''}`;
   if (top !== lastTop) { lastTop = top; q('h-top').innerHTML = top; }
   if (stats !== lastStats) { lastStats = stats; q('h-stats').innerHTML = stats; }
   if (message !== lastMsg) { lastMsg = message; q('h-msg').textContent = message; }
@@ -98,7 +100,7 @@ function frame(now: number) {
   directorTick(now); const goal = (cam as any)._goal as { x: number; y: number } | undefined;
   if (director && goal) { cam.x += (goal.x - cam.x) * 0.04; cam.y += (goal.y - cam.y) * 0.04; cam.zoom += (14 - cam.zoom) * 0.02; }
   if (follow && selected) { const p = renderer.position(selected.id); if (p) { cam.x += (p.x - cam.x) * 0.15; cam.y += (p.y - cam.y) * 0.15; } else follow = false; }
-  if (snap) renderer.draw(snap, cam, Math.min(1, (now - snapAt) / 50));
+  if (snap) renderer.draw(snap, cam, clock.alpha(now));
   updateHud(); requestAnimationFrame(frame);
 }
 setInterval(() => { if (selected) send({ type: 'inspect', id: selected.id }); }, 500);

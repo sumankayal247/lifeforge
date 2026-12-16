@@ -30,7 +30,7 @@ export function move(ctx: SimContext, i: number, tx: number, ty: number, frac: n
   const d = Math.hypot(dx, dy);
   if (d < 1e-4) { c.vx[i] = 0; c.vy[i] = 0; return; }
   const adult = c.age[i] >= sp.adultAge;
-  let step = sp.baseSpeed * speedMult(c, i) * frac * (adult ? 1 : 0.75) * (c.health[i] < 0.5 ? 0.7 : 1);
+  let step = sp.baseSpeed * speedMult(c, i) * frac * (adult ? 1 : 0.75) * (c.health[i] < 0.5 ? 0.7 : 1) * (0.4 + 0.6 * Math.min(1, c.stamina[i] * 2.5));
   if (!away) step = Math.min(step, d);
   const ux = dx / d, uy = dy / d;
   // sub-steps so fast animals cannot hop over a narrow river or lake shore
@@ -69,12 +69,41 @@ function attack(ctx: SimContext, i: number, prey: number): void {
   } else { c.nextDecide[prey] = ctx.tick; c.health[prey] = Math.max(0.05, c.health[prey] - 0.04 * (pd.mass / (ps.mass + 0.1))); }
 }
 
+/** Bodies take up room: an animal overlapping another steps aside a little. */
+export function separate(ctx: SimContext, i: number): void {
+  const c = ctx.c, gap = 0.7, n = ctx.hash.query(c.x[i], c.y[i], gap, ctx.scratch2);
+  let px = 0, py = 0, seen = 0;
+  for (let k = 0; k < n && seen < 6; k++) {
+    const j = ctx.scratch2[k];
+    if (j === i || !c.alive[j] || (c.targetSlot[i] === j && c.targetId[i] === c.id[j])) continue;
+    let dx = c.x[i] - c.x[j], dy = c.y[i] - c.y[j], d = Math.hypot(dx, dy);
+    if (d >= gap) continue;
+    if (d < 1e-3) { const a = (c.id[i] % 16) * 0.3927; dx = Math.cos(a); dy = Math.sin(a); d = 1e-3; } else { dx /= d; dy /= d; }
+    const push = (gap - d) * 0.35; px += dx * push; py += dy * push; seen++;
+  }
+  if (!seen) return;
+  const nx = ctx.world.clampX(c.x[i] + px), ny = ctx.world.clampY(c.y[i] + py);
+  if (!waterAt(ctx, nx, ny)) { c.x[i] = nx; c.y[i] = ny; }
+}
+
+/** Sprinting spends stamina; anything else wins it back, resting fastest. */
+export function updateStamina(ctx: SimContext, i: number, sprinting: boolean): void {
+  const c = ctx.c;
+  c.stamina[i] = sprinting
+    ? Math.max(0, c.stamina[i] - SPECIES[c.species[i]].sprintCost)
+    : Math.min(1, c.stamina[i] + (c.action[i] === Action.Rest ? 0.16 : 0.07));
+}
+
 export function act(ctx: SimContext, i: number): void {
   const c = ctx.c, w = ctx.world, sp = SPECIES[c.species[i]], a = c.action[i] as Action;
+  updateStamina(ctx, i, a === Action.Flee || (a === Action.Hunt && c.targetSlot[i] >= 0));
   const slot = c.targetSlot[i] >= 0 ? c.resolve(c.targetSlot[i], c.targetId[i]) : -1;
   switch (a) {
     case Action.Rest: c.vx[i] = 0; c.vy[i] = 0; if (c.energy[i] > 0.3) c.health[i] = Math.min(1, c.health[i] + 0.0003); break;
     case Action.Wander: {
+      // foragers move in bouts: a stretch of walking, then standing to look, chew or listen
+      if (c.pause[i] > 0) { c.pause[i]--; c.vx[i] = 0; c.vy[i] = 0; break; }
+      if (ctx.rng.next() < 0.22) { c.pause[i] = 1 + ctx.rng.int(sp.name === 'Lion' ? 9 : 5); c.vx[i] = 0; c.vy[i] = 0; break; }
       if (Math.hypot(c.tx[i] - c.x[i], c.ty[i] - c.y[i]) < 0.7) { const ang = c.heading[i] + (ctx.rng.next() - 0.5) * 2.2, r = 4 + ctx.rng.next() * 6; c.tx[i] = c.x[i] + Math.cos(ang) * r; c.ty[i] = c.y[i] + Math.sin(ang) * r; }
       move(ctx, i, c.tx[i], c.ty[i], 0.45); break; // foraging wander: roughly 1 km/day
     }

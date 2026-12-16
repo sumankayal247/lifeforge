@@ -4,7 +4,7 @@ import { groupDefended } from './humans';
 import { Action } from './actions';
 import { trait, Gene, senseMult, kinship } from './genetics';
 import { MEM_FOOD, MEM_WATER, MEM_DANGER } from './memory';
-import { act } from './behaviors';
+import { act, separate } from './behaviors';
 import { seasonPhase } from './plants';
 import { metabolize, stepGestation, juvenileFeed, diseaseStep, cellOf } from './lifecycle';
 import { FLAG_INFECTED, FLAG_DISPERSED } from './creatures';
@@ -128,7 +128,7 @@ export function decide(i: number, ctx: SimContext): Action {
   } else {
     // Carnivore: hunger shifted by boldness, satiation stops hunting, patience extends the chase.
     const eff = hunger + 0.5 * (bold - 0.5) - 0.35 + 0.1 * (patience - 0.5);
-    if ((eff > 0 && c.energy[i] < 0.8) || c.energy[i] < 0.92) {
+    if (((eff > 0 && c.energy[i] < 0.8) || c.energy[i] < 0.92) && c.stamina[i] > 0.2) { // a winded predator lies up until it has its breath back
       const kinds = hunger > 0.65 ? sp.hunts : sp.hunts.filter(k => SPECIES[k].mass >= 0.12 * sp.mass); // prey much smaller than the hunter is not worth a chase unless starving (lions skip rabbits, foxes take them)
       const prey = kinds.length ? nearestOf(ctx, i, kinds, sense, true) : -1;
       if (prey >= 0) {
@@ -202,6 +202,7 @@ export function stepCreature(ctx: SimContext, i: number): void {
   }
   if (need) decide(i, ctx);
   act(ctx, i);
+  if (((ctx.tick + c.id[i]) & 3) === 0) separate(ctx, i);
   metabolize(ctx, i);
   if (!c.alive[i]) return;
   if (c.getFlag(i, FLAG_INFECTED) && ((ctx.tick + c.id[i]) & 3) === 0) diseaseStep(ctx, i);
