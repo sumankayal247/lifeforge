@@ -5,7 +5,7 @@ import { TICKS_PER_YEAR as Y } from './plants';
 
 export const MAX_BODIES = 1500;
 /** Edible meat on an adult, in units of predator energy, by species (rabbit, deer, lion, fox, human). */
-const MEAT = [0.22, 4, 3, 0.5, 0];
+const MEAT = [0.35, 4, 3, 0.5, 0]; // a 1.5 kg rabbit is about three days of food for a fox
 /** Ticks until even the bones are gone. Large bones last months to years (Behrensmeyer 1978); graves stay marked longer. */
 const LASTS = [0.25 * Y, 1.2 * Y, 1.2 * Y, 0.4 * Y, 0.5 * Y];
 const GRAVE_LASTS = 4 * Y;

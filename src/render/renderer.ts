@@ -73,7 +73,7 @@ export class Renderer {
       if (pk !== undefined) {
         const po = pk * SNAP_STRIDE, dx = x - this.prevData[po + 1], dy = y - this.prevData[po + 2];
         moving = dx * dx + dy * dy > 0.0004;
-        if (alpha < 1 && Math.abs(dx) < 4 && Math.abs(dy) < 4) { x = this.prevData[po + 1] + dx * alpha; y = this.prevData[po + 2] + dy * alpha; }
+        if (alpha < 1 && Math.abs(dx) < 12 && Math.abs(dy) < 12) { x = this.prevData[po + 1] + dx * alpha; y = this.prevData[po + 2] + dy * alpha; }
       }
       if (x < vis.x0 - margin || x > vis.x1 + margin || y < vis.y0 - margin || y > vis.y1 + margin) continue;
       const sp = data[o + 4], def = SPECIES[sp];
@@ -83,7 +83,7 @@ export class Renderer {
         let L = this.looks.get(id);
         if (!L) { L = { x, y, face: Math.cos(data[o + 3]) < 0 ? -1 : 1, phase: (id * 0.618) % 1, seen: 0 }; this.looks.set(id, L); }
         let mx = (x - L.x) * follow, my = (y - L.y) * follow;
-        if (Math.abs(x - L.x) > 6 || Math.abs(y - L.y) > 6) { L.x = x; L.y = y; mx = my = 0; } else { L.x += mx; L.y += my; }
+        if (Math.abs(x - L.x) > 14 || Math.abs(y - L.y) > 14) { L.x = x; L.y = y; mx = my = 0; } else { L.x += mx; L.y += my; }
         const step = Math.hypot(mx, my), speed = (step / dt) * 1000; // cells per second on screen
         if (Math.abs(mx) > step * 0.3 && speed > 0.01) L.face = mx < 0 ? -1 : 1; // only turn round for real sideways travel
         L.phase += Math.min(step / STRIDE_CELLS[sp], (dt / 1000) * 3.5);

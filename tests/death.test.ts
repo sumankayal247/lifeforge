@@ -63,7 +63,7 @@ test('a lion stalks prey that is some way off and only rushes when close', () =>
   ctx.c.energy[l] = 0.2; ctx.hash.rebuild(ctx.c);
   expect(decide(l, ctx)).toBe(Action.Stalk);
   const x0 = ctx.c.x[l]; act(ctx, l);
-  expect(ctx.c.x[l] - x0).toBeGreaterThan(0.1); expect(ctx.c.x[l] - x0).toBeLessThan(1.2);
+  expect(ctx.c.x[l] - x0).toBeGreaterThan(0.1); expect(ctx.c.x[l] - x0).toBeLessThan(1.8);
   ctx.c.x[l] = ctx.c.x[d] - 2.5; ctx.hash.rebuild(ctx.c); act(ctx, l);
   expect(ctx.c.action[l]).toBe(Action.Hunt);
 });

@@ -120,7 +120,8 @@ export function decide(i: number, ctx: SimContext): Action {
       const fear = 1 - d / range;
       // a predator that is only walking about is watched; one that is rushing, or too close, is fled from
       // a creeping stalker is much harder to notice
-      const creeping = c.action[t] === Action.Stalk ? 0.6 : 1;
+      // close enough that an average rabbit or deer notices only after the hunter is within rushing range
+      const creeping = c.action[t] === Action.Stalk ? 0.36 : 1;
 
       if (c.action[t] === Action.Hunt || d < FLIGHT_DISTANCE[c.species[i]] * creeping * (1.25 - 0.5 * bold) * (1 + 0.6 * c.wary[i])) {
         if (c.action[t] !== Action.Hunt && c.action[t] !== Action.Stalk && c.action[i] !== Action.Flee && hunger > 0.5) falseAlarm(ctx, i);
