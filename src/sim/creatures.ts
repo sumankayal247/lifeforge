@@ -23,6 +23,9 @@ export class Creatures {
   /** where and when this creature last got somewhere, for the stuck detector */
   anchorX: Float32Array; anchorY: Float32Array; anchorAt: Uint32Array;
   /** 0..1 winter reserves laid down in autumn */ fat: Float32Array;
+  /** learned in life, -1..1: how early to run, and how much to prefer cover */
+  wary: Float32Array; coverLove: Float32Array;
+  /** generations since the founding animals */ gen: Uint16Array;
   /** warren, earth or territory centre; -1 until the creature has one */
   homeX: Float32Array; homeY: Float32Array;
   /** the body this creature is eating, butchering or mourning (slot + body id) */
@@ -46,7 +49,7 @@ export class Creatures {
     this.energy = new Float32Array(n); this.water = new Float32Array(n); this.health = new Float32Array(n); this.age = new Float32Array(n);
     this.gest = new Float32Array(n); this.mate = new Uint32Array(n);
     this.tx = new Float32Array(n); this.ty = new Float32Array(n);
-    this.stamina = new Float32Array(n).fill(1); this.pause = new Uint8Array(n); this.anchorX = new Float32Array(n); this.anchorY = new Float32Array(n); this.anchorAt = new Uint32Array(n); this.fat = new Float32Array(n); this.homeX = new Float32Array(n).fill(-1); this.homeY = new Float32Array(n).fill(-1); this.bodySlot = new Int32Array(n).fill(-1); this.bodyId = new Uint32Array(n);
+    this.stamina = new Float32Array(n).fill(1); this.pause = new Uint8Array(n); this.anchorX = new Float32Array(n); this.anchorY = new Float32Array(n); this.anchorAt = new Uint32Array(n); this.fat = new Float32Array(n); this.wary = new Float32Array(n); this.coverLove = new Float32Array(n); this.gen = new Uint16Array(n); this.homeX = new Float32Array(n).fill(-1); this.homeY = new Float32Array(n).fill(-1); this.bodySlot = new Int32Array(n).fill(-1); this.bodyId = new Uint32Array(n);
     this.alarmDue = new Uint32Array(n); this.alarmX = new Float32Array(n); this.alarmY = new Float32Array(n); this.alarmHops = new Uint8Array(n); this.alarmCool = new Uint32Array(n);
     this.targetSlot = new Int32Array(n).fill(-1); this.targetId = new Uint32Array(n);
     this.nextDecide = new Uint32Array(n); this.cause = new Uint8Array(n); this.dispUntil = new Uint32Array(n);
@@ -61,7 +64,7 @@ export class Creatures {
     this.id[i] = this.nextId++; this.parentIdA[i] = 0; this.parentIdB[i] = 0;
     this.x[i] = x; this.y[i] = y; this.vx[i] = 0; this.vy[i] = 0; this.heading[i] = 0;
     this.energy[i] = 0.8; this.water[i] = 0.8; this.health[i] = 1; this.age[i] = 0;
-    this.gest[i] = 0; this.mate[i] = 0; this.stamina[i] = 1; this.pause[i] = 0; this.anchorX[i] = x; this.anchorY[i] = y; this.anchorAt[i] = 0; this.fat[i] = 0; this.homeX[i] = x; this.homeY[i] = y; this.bodySlot[i] = -1; this.bodyId[i] = 0;
+    this.gest[i] = 0; this.mate[i] = 0; this.stamina[i] = 1; this.pause[i] = 0; this.anchorX[i] = x; this.anchorY[i] = y; this.anchorAt[i] = 0; this.fat[i] = 0; this.wary[i] = 0; this.coverLove[i] = 0; this.gen[i] = 0; this.homeX[i] = x; this.homeY[i] = y; this.bodySlot[i] = -1; this.bodyId[i] = 0;
     this.alarmDue[i] = 0; this.alarmX[i] = 0; this.alarmY[i] = 0; this.alarmHops[i] = 0; this.alarmCool[i] = 0; this.tx[i] = x; this.ty[i] = y;
     this.targetSlot[i] = -1; this.targetId[i] = 0; this.nextDecide[i] = 0; this.cause[i] = 0; this.dispUntil[i] = 0;
     this.genes.fill(127, i * GENE_COUNT * 2, (i + 1) * GENE_COUNT * 2);

@@ -88,7 +88,7 @@ export class Sim {
     const mix = (v: number) => { h = Math.imul(h ^ (v | 0), 16777619) >>> 0; };
     mix(ctx.tick); mix(c.count);
     for (let i = 0; i < c.high; i++) if (c.alive[i]) {
-      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]); mix(c.anchorAt[i]); mix(Math.round(c.fat[i] * 1000)); mix(Math.round(c.homeX[i] * 10));
+      mix(c.id[i]); mix(Math.round(c.x[i] * 1000)); mix(Math.round(c.y[i] * 1000)); mix(Math.round(c.energy[i] * 1000)); mix(c.action[i]); mix(Math.round(c.stamina[i] * 1000)); mix(c.pause[i]); mix(c.alarmDue[i]); mix(c.bodyId[i]); mix(c.anchorAt[i]); mix(Math.round(c.wary[i] * 1000)); mix(Math.round(c.coverLove[i] * 1000)); mix(Math.round(c.fat[i] * 1000)); mix(Math.round(c.homeX[i] * 10));
     }
     const p = ctx.world.plant; for (let i = 0; i < p.length; i += 7) mix(Math.round(p[i] * 10000));
     const hu = ctx.humans;
@@ -138,7 +138,7 @@ export class Sim {
         traits: Array.from(hu.traits.subarray(i * 5, i * 5 + 5), v => v / 255),
         camp: camp >= 0 ? { people: this.ctx.camps.residents[camp], food: this.ctx.camps.store[camp] } : null };
     }
-    return { id, person, species: c.species[i], sex: c.sex[i], age: c.age[i], adult: c.age[i] >= sp.adultAge, energy: c.energy[i], water: c.water[i], health: c.health[i], action: c.action[i], genes, parentIds: [c.parentIdA[i], c.parentIdB[i]], memory: this.ctx.mem.export(i), x: c.x[i], y: c.y[i], pregnant: c.gest[i] > 0, infected: (c.flags[i] & 8) !== 0 };
+    return { id, person, wary: c.wary[i], cover: c.coverLove[i], generation: c.gen[i], species: c.species[i], sex: c.sex[i], age: c.age[i], adult: c.age[i] >= sp.adultAge, energy: c.energy[i], water: c.water[i], health: c.health[i], action: c.action[i], genes, parentIds: [c.parentIdA[i], c.parentIdB[i]], memory: this.ctx.mem.export(i), x: c.x[i], y: c.y[i], pregnant: c.gest[i] > 0, infected: (c.flags[i] & 8) !== 0 };
   }
   pick(x: number, y: number, r: number): number {
     const c = this.ctx.c; let best = -1, bd = r * r;

@@ -10,6 +10,7 @@ import { FLAG_HURT } from './creatures';
 import { escapePoint } from './social';
 import { bodyOf } from './bodies';
 import { browse } from './flora';
+import { survivedAttack, witnessKill } from './learning';
 import { waterAhead, detour } from './pathing';
 /** hours a predator will spend on one stalk before it loses interest */
 const STALK_PATIENCE = 10;
@@ -89,8 +90,9 @@ function attack(ctx: SimContext, i: number, prey: number): void {
   c.energy[i] -= 0.012; ctx.stats.attacks++;
   if (ctx.rng.next() < p) { ctx.stats.kills++;
     ctx.mem.remember(i, MEM_FOOD, c.x[prey], c.y[prey], 0.9);
+    witnessKill(ctx, prey);
     die(ctx, prey, CAUSE_PREDATION);
-  } else { c.nextDecide[prey] = ctx.tick; c.health[prey] = Math.max(0.05, c.health[prey] - 0.04 * (pd.mass / (ps.mass + 0.1))); }
+  } else { survivedAttack(ctx, prey); c.nextDecide[prey] = ctx.tick; c.health[prey] = Math.max(0.05, c.health[prey] - 0.04 * (pd.mass / (ps.mass + 0.1))); }
 }
 
 /** Bodies take up room: an animal overlapping another steps aside a little. */

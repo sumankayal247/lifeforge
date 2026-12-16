@@ -23,14 +23,14 @@ export interface SimContext {
   /** tick of last extinction per species, -1 if alive */ extinctAt: Int32Array;
   starveCount: Int32Array; starveWindow: Int32Array;
   stats: { decisions: number; births: number; deaths: number; attacks: number; kills: number };
-  params: { mutation: number; transmissibility: number; diseaseOn: boolean; immigrationDelay: number; /** off by default: extinction is final unless the user intervenes (God mode) */ autoImmigration: boolean };
+  params: { mutation: number; transmissibility: number; diseaseOn: boolean; immigrationDelay: number; /** off by default: extinction is final unless the user intervenes (God mode) */ autoImmigration: boolean; learning: boolean };
 }
 export function makeContext(world: World, capacity: number, rng: Rng): SimContext {
   return {
     world, c: new Creatures(capacity), hash: new SpatialHash(world.w, world.h, 8), rng, tick: 0,
     mem: new Memory(capacity, 4), anc: new AncestryLog(1 << 16), events: new EventLog(50000), humans: new Humans(capacity), camps: new Camps(), bodies: new Bodies(), flora: new Flora(world.w * world.h),
     scratch: new Int32Array(4096), scratch2: new Int32Array(512), warm: 0.5, seed: 0, predGrid: new Uint16Array(Math.ceil(world.w / 8) * Math.ceil(world.h / 8)), predW: Math.ceil(world.w / 8), pop: new Int32Array(SPECIES.length), everLived: new Uint8Array(SPECIES.length), extinctAt: new Int32Array(SPECIES.length).fill(-1), starveCount: new Int32Array(SPECIES.length), starveWindow: new Int32Array(SPECIES.length),
-    stats: { decisions: 0, births: 0, deaths: 0, attacks: 0, kills: 0 }, params: { mutation: 0.06, transmissibility: 0.012, diseaseOn: true, immigrationDelay: 4320, autoImmigration: false },
+    stats: { decisions: 0, births: 0, deaths: 0, attacks: 0, kills: 0 }, params: { mutation: 0.06, transmissibility: 0.012, diseaseOn: true, immigrationDelay: 4320, autoImmigration: false, learning: true },
   };
 }
 /** Spawn with a random genome and a fresh memory; keeps population counters honest. */

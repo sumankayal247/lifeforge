@@ -4,6 +4,7 @@ import { groupDefended } from './humans';
 import { raiseAlarm, takeAlarm, herdPull, isHidden, FLIGHT_DISTANCE } from './social';
 import { nearestBody } from './bodies';
 import { unstick } from './pathing';
+import { forgetting, falseAlarm } from './learning';
 import { vision, isDark } from './environment';
 
 /** How close (in cells) a hunter must creep before it rushes: lions charge from a few tens of metres (Schaller 1972), foxes pounce from closer. */
@@ -52,7 +53,7 @@ function bestPatch(ctx: SimContext, i: number, sense: number): { x: number; y: n
     const x = c.x[i] + (COS[k] * Math.cos(rot) - SIN[k] * Math.sin(rot)) * r, y = c.y[i] + (SIN[k] * Math.cos(rot) + COS[k] * Math.sin(rot)) * r;
     if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
     const j = w.idx(Math.floor(x), Math.floor(y)); if (w.water[j] > 0.5) continue;
-    const s = w.plant[j] - 0.9 * w.danger[j] - 0.006 * r;
+    const s = w.plant[j] - 0.9 * w.danger[j] - 0.006 * r + (ctx.flora.cover[j] ? 0.12 * c.coverLove[i] : 0);
     if (s > best) { best = s; bx = x; by = y; }
   }
   return { x: bx, y: by, score: best };
@@ -121,7 +122,8 @@ export function decide(i: number, ctx: SimContext): Action {
       // a creeping stalker is much harder to notice
       const creeping = c.action[t] === Action.Stalk ? 0.6 : 1;
 
-      if (c.action[t] === Action.Hunt || d < FLIGHT_DISTANCE[c.species[i]] * creeping * (1.25 - 0.5 * bold)) {
+      if (c.action[t] === Action.Hunt || d < FLIGHT_DISTANCE[c.species[i]] * creeping * (1.25 - 0.5 * bold) * (1 + 0.6 * c.wary[i])) {
+        if (c.action[t] !== Action.Hunt && c.action[t] !== Action.Stalk && c.action[i] !== Action.Flee && hunger > 0.5) falseAlarm(ctx, i);
         consider(Action.Flee, (1.3 + fear) * (1.15 - 0.6 * bold) * (0.55 + 0.45 * naive), c.x[t], c.y[t], t);
         if (ctx.tick >= c.alarmCool[i]) raiseAlarm(ctx, i, c.x[t], c.y[t], 2);
       } else if (creeping === 1) consider(Action.Watch, 0.55 + 0.5 * fear, c.x[t], c.y[t], t);
@@ -280,5 +282,6 @@ export function stepCreature(ctx: SimContext, i: number): void {
   stepGestation(ctx, i);
   if (((ctx.tick + c.id[i]) & 7) === 0) juvenileFeed(ctx, i);
   if (((ctx.tick + c.id[i]) & 63) === 0) ctx.mem.decay(i);
+  if ((ctx.tick + c.id[i]) % 24 === 0) forgetting(ctx, i);
   void cellOf;
 }
